@@ -1,14 +1,10 @@
-# Book Nook
+# Book Nook for Windows
+Download [BookNook.exe](https://github.com/sameepgoyal98-dev/Book-Nook/releases/latest/download/BookNook.exe) and open it to read a PDF, EPUB, or TXT file. Your bookshelf, bookmarks, highlights and reading preferences are stored on your computer. Discuss in ChatGPT copies your selection or page for discussion. Google meaning opens a dictionary search.
 
-Book Nook is a native Windows reader for PDF, EPUB, and TXT books. The reader stores books, bookmarks, highlights, position, and appearance preferences locally on the laptop.
+## Updating
+Open the same BookNook.exe each time. It starts the newest installed reader immediately, then checks this repository's latest public release. It stages a newer reader after checking GitHub's SHA-256 digest. The following launch uses it. The bundled reader works offline.
 
-## Automatic updates
+## Building
+The native reader source is in native/. On Debian trixie x86-64, install gcc, binutils, libllvm19, python3 and python3-pil. Run python3 build_windows.py. The Windows x64 GUI reader is written to build/BookNook.exe.
 
-Download and launch BookNook.exe from the Releases page. The launcher opens the currently installed reader immediately, then checks for newer public GitHub releases. A verified newer reader is staged and used the next time BookNook.exe is opened.
-
-GitHub Actions packages the current reader into a launcher on every update to the main branch. App data is not sent to GitHub.
-
-## Release pipeline
-
-The current reader executable is stored as Base64 in release/BookNook.exe.b64 to let GitHub Actions produce the initial release. Replace that file when a new native reader build is ready. GitHub Actions creates a versioned release containing BookNook.exe and BookNookReader.exe.
-
+A change to the reader, launcher, or build files on main starts a new release. You can also run Build Book Nook manually in GitHub Actions. The workflow builds the native reader, embeds it in the Windows launcher, and publishes both executables. Only source code and build configuration belong in this repository.
