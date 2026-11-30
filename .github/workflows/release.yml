@@ -1,0 +1,41 @@
+name: Build and publish Book Nook
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'release/BookNook.exe.b64'
+      - 'Launcher.cs'
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version number, for example 1.1.0
+        required: true
+        default: 1.0.0
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare reader and launcher
+        shell: pwsh
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+        run: |
+          $version = if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') { $env:REQUESTED_VERSION } else { '1.0.' + $env:GITHUB_RUN_NUMBER }
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Version must have three numeric parts.' }
+          $bytes = [Convert]::FromBase64String((Get-Content release/BookNook.exe.b64 -Raw))
+          [IO.File]::WriteAllBytes('BookNookReader.exe', $bytes)
+          "internal static class BuildInfo { public const string Version = \"$version\"; public const string Repository = \"sameepgoyal98-dev/Book-Nook\"; }" | Set-Content BuildInfo.cs
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /out:BookNook.exe /reference:System.Web.Extensions.dll /reference:System.Windows.Forms.dll /resource:BookNookReader.exe,reader Launcher.cs BuildInfo.cs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "VERSION=$version" | Out-File $env:GITHUB_OUTPUT -Append
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $version = ((Get-Content $env:GITHUB_OUTPUT -Raw) -split 'VERSION=')[-1].Trim()
+          gh release create "v$version" BookNook.exe BookNookReader.exe --target $env:GITHUB_SHA --title "Book Nook $version" --notes "Windows desktop reader. Updates are checked when the launcher starts."
