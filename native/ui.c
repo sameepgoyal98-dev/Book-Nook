@@ -776,7 +776,7 @@ static I main_proc(H h,D msg,U w,I l){
                 case NEXT:turn_screen(1);break;
                 case GOTO:enter_page();break;
                 case LIB_GO:if(picker==1)choose_file();else list_select();break;
-                case LIB_DELETE:deleteMode=!deleteMode;shelf_page(shelfPage);layout();SetFocus(ctrl[COVER_FIRST]);break;
+
                 case LIB_PREVIOUS:case LIB_NEXT:shelf_page(shelfPage+(id==LIB_NEXT?1:-1));layout();SetFocus(ctrl[COVER_FIRST]);break;
                 case LIB_BACK:picker=0;layout();break;
             }
