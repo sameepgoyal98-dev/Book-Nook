@@ -337,7 +337,14 @@ static int parse_epub(Book*b,W**err){
         expanded+=z->entries[idx].plain;if(expanded>MAX_TOTAL_TEXT){*err=dupw(L"This EPUB is too large to lay out in memory.");ok=0;break;}
         const char*nm=z->entries[idx].name;int len=(int)strlen(nm);
         if((len>4&&(!_stricmp(nm+len-4,".png")||!_stricmp(nm+len-4,".jpg")||!_stricmp(nm+len-4,".gif")))||(len>5&&!_stricmp(nm+len-5,".jpeg"))){ok=leaf(b,dupw(L""),L"",idx);continue;}
-        W*html=entry_text(z,idx);if(!html){missed++;continue;}ok=chapter(b,idx,html);free(html);
+        W*html=entry_text(z,idx);if(!html){missed++;continue;}
+        int first=b->count;ok=chapter(b,idx,html);free(html);
+        if(ok&&first<b->count&&(!b->items[first].title||!*b->items[first].title)){
+            W label[48];_snwprintf(label,47,L"Section %d",first+1);
+            for(int k=first;k<b->count&&(!b->items[k].title||!*b->items[k].title);k++){
+                free(b->items[k].title);b->items[k].title=dupw(label);
+            }
+        }
     }
     if(missed){*err=dupw(L"One or more chapters could not be read. Choose an unencrypted EPUB with all chapters included.");ok=0;}
     for(int j=0;j<count;j++)free(items[j].id);free(items);free(opf);return ok&&b->count;

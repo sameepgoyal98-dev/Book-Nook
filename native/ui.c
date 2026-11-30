@@ -22,6 +22,10 @@ static Book layoutBook;
 static Picture picture;
 static D *tinted;
 static Rect readArea,bookPage;
+enum {INDEX_BUTTON=160, FOCUS_BUTTON};
+static int focusMode, sliceStart, sliceEnd, sectionLength, previousSlice;
+static Rect windowBeforeFocus;
+static I styleBeforeFocus;
 static int hasBook,seq,total,picker,ready,dpi=96,padX,padY,dragging;
 static Point dragStart,dragEnd;
 static int scrollX,scrollY,scaledWidth,scaledHeight,loading,moving;
@@ -55,6 +59,7 @@ static void button(int id,const W*name){control(id,L"BUTTON",name,TABSTOP|0xbu,0
 static void label(int id,const W*name){control(id,L"STATIC",name,0x80u|0x4000u,0);}
 static void input(int id,int multi,int ro){
     D flags=TABSTOP|0x100u|(multi?(MULTILINE|VSCROLL|0x40u|0x1000u):0x80u)|(ro?READONLY_STYLE:0);
+    if(id==READER)flags&=~(VSCROLL|0x100u);
     control(id,id==READER?L"RICHEDIT50W":L"EDIT",L"",flags,id==READER?0:0x200u);
     SendMessageW(ctrl[id],0x00c5,id==PGEDIT?7:id==READER?12000000:1000000,0);
     SendMessageW(ctrl[id],0x00d3,3,PACK(unit(6),unit(6)));
@@ -93,7 +98,8 @@ typedef struct {D size,mask,effects;int height,offset;D color;B charset,pitch;W 
 STATIC_ASSERT(sizeof(CharacterFormat)==116);
 static void text_mark(int a,int b,int c,int d,void*ctx){
     (void)c;(void)d;(void)ctx;CharacterFormat f={0};f.size=sizeof(f);f.mask=0x04000000;f.back=current.theme==2?rgb(110,85,22):rgb(255,224,116);
-    SendMessageW(ctrl[READER],0xb1,a,b);SendMessageW(ctrl[READER],0x444,1,(I)&f);
+    a=imax(a,sliceStart);b=imin(b,sliceEnd);if(a>=b)return;
+    SendMessageW(ctrl[READER],0xb1,a-sliceStart,b-sliceStart);SendMessageW(ctrl[READER],0x444,1,(I)&f);
 }
 static void restore_text_marks(void){
     H reader=ctrl[READER];D a=0,b=0;SendMessageW(reader,0xb0,(U)&a,(I)&b);
@@ -126,7 +132,7 @@ static void snapshot_offset(void){
     if(!hasBook||loading||picker)return;
     if(picture.pixels){Rect r;GetClientRect(ctrl[CANVAS],&r);int span=imax(0,scaledHeight-r.b);current.scroll=span?clampi((int)((int64_t)scrollY*10000/span),0,10000):0;}
     else if(current.kind!=K_PDF&&layoutBook.count&&layoutBook.items[current.page].image<0)
-        current.scroll=(int)SendMessageW(ctrl[READER],0x00ce,0,0);
+        current.scroll=100000+sliceStart;
 }
 static void flush(void){
     if(!hasBook)return;
@@ -138,8 +144,8 @@ static void refresh_footer(void){
     W pageStr[30],allPages[40];
     _snwprintf(pageStr,29,L"%d",current.page+1);SetWindowTextW(ctrl[PGEDIT],pageStr);
     _snwprintf(allPages,39,L"of %d",total);SetWindowTextW(ctrl[GOTO],total?allPages:L"Go");
-    EnableWindow(ctrl[PREV],!loading&&current.page>0);
-    EnableWindow(ctrl[NEXT],!loading&&current.page+1<total);
+    EnableWindow(ctrl[PREV],!loading&&(current.page>0||sliceStart>0));
+    EnableWindow(ctrl[NEXT],!loading&&(current.page+1<total||sliceEnd<sectionLength));
     SetWindowTextW(ctrl[MARKS],mark_present(current.id,current.page)?L"★ Bookmarks":L"☆ Bookmarks");
     SetWindowTextW(ctrl[TITLE],current.title);
 }
@@ -156,7 +162,7 @@ static void scroll_bars(int restore){
     if(!picture.pixels){scaledWidth=scaledHeight=scrollX=scrollY=0;}
     else{
         double sx=(double)imax(1,w-unit(20))/imax(1,rasterW),sy=(double)imax(1,h-unit(18))/imax(1,rasterH);
-        double scale=(sx<sy?sx:sy)*(current.zoom/100.0);
+        double scale=(sx<sy?sx:sy);
         scaledWidth=imax(1,(int)(rasterW*scale+0.5));scaledHeight=imax(1,(int)(rasterH*scale+0.5));
         if(restore)scrollY=(int)((int64_t)imax(0,scaledHeight-h)*clampi(current.scroll,0,10000)/10000);
         scrollY=clampi(scrollY,0,imax(0,scaledHeight-h));scrollX=clampi(scrollX,0,imax(0,scaledWidth-w));
@@ -167,6 +173,40 @@ static void scroll_bars(int restore){
     padX=imax(0,(w-scaledWidth)/2)-scrollX;padY=imax(0,(h-scaledHeight)/2)-scrollY;
     bookPage=(Rect){padX,padY,padX+scaledWidth,padY+scaledHeight};
     InvalidateRect(view,0,0);
+}
+/* Measure wrapped lines with the same RichEdit control used for reading. */
+static void fit_text(void){
+    H h=ctrl[READER];Leaf *leaf=&layoutBook.items[current.page];
+    W *content=calloc(wcslen(leaf->text)+4,sizeof(W));if(!content)return;
+    int n=0;
+    for(const W *p=leaf->text;*p;p++){
+        if(*p=='\r'&&p[1]=='\n')p++;
+        content[n++]=*p=='\n'?'\r':*p;
+    }
+    content[n]='\r';content[n+1]='X';
+    SendMessageW(h,0x000b,0,0);SetWindowTextW(h,content);
+    Rect area;SendMessageW(h,0xb2,0,(I)&area);
+    int count=(int)SendMessageW(h,0xba,0,0);
+    int anchor=current.scroll>=100000?current.scroll-100000:
+        imax(0,(int)SendMessageW(h,0xbb,clampi(current.scroll,0,imax(0,count-2)),0));
+    anchor=clampi(anchor,0,imax(0,n-1));
+    sliceStart=previousSlice=0;sectionLength=sliceEnd=n;
+    Point first={0};SendMessageW(h,0x400+38,(U)&first,0);
+    int origin=first.y;
+    for(int line=1;line<count;line++){
+        int at=(int)SendMessageW(h,0xbb,line,0);Point point={0};
+        SendMessageW(h,0x400+38,(U)&point,at);
+        if(point.y-origin<=area.b-area.t-2)continue;
+        int cut=(int)SendMessageW(h,0xbb,line-1,0);
+        if(cut<=sliceStart)cut=at;
+        if(cut>=n)break;
+        if(cut>anchor){sliceEnd=cut;break;}
+        previousSlice=sliceStart;sliceStart=cut;
+        Point start={0};SendMessageW(h,0x400+38,(U)&start,cut);origin=start.y;
+    }
+    content[sliceEnd]=0;SetWindowTextW(h,content+sliceStart);free(content);
+    current.scroll=100000+sliceStart;restore_text_marks();SendMessageW(h,0xb1,0,0);
+    SendMessageW(h,0x000b,1,0);InvalidateRect(h,0,1);
 }
 #include "shelf.inc"
 static void layout(void){
@@ -184,22 +224,29 @@ static void layout(void){
     hide_group(LIB_LIST,LIB_HEAD);hide_group(COVER_FIRST,COVER_FIRST+COVER_COUNT-1);
     int compact=base_units(w)<950;
     if(hasBook&&!picker&&compact&&!lookupOpen)bot+=unit(43);
+    if(focusMode){top=0;bot=0;hide_group(OPEN,MARKS);visible(BRAND,0);}
     readArea=(Rect){0,top,w,h-bot};
     int innerW=readArea.r,innerH=readArea.b-top;
     int showRead=hasBook&&!picker&&innerW>unit(180);
     int showImage=showRead&&(current.kind==K_PDF||(layoutBook.count&&layoutBook.items[current.page].image>=0));
     visible(READER,0);visible(CANVAS,0);visible(INTRO_OPEN,0);
     if(showRead){
-        int header=unit(32);place(TITLE,m,top+unit(6),imax(1,innerW-unit(245)),unit(24));place(ROTATE,innerW-unit(207),top,unit(90),unit(30));place(HIGHLIGHT,innerW-unit(111),top,unit(103),unit(30));
+        int header=focusMode?0:unit(32);place(TITLE,m,top+unit(6),imax(1,innerW-unit(245)),unit(24));place(ROTATE,innerW-unit(207),top,unit(90),unit(30));place(HIGHLIGHT,innerW-unit(111),top,unit(103),unit(30));
+        if(focusMode){visible(TITLE,0);visible(ROTATE,0);visible(HIGHLIGHT,0);}
         if(showImage){place(CANVAS,unit(8),top+header,innerW-unit(16),innerH-header-unit(6));scroll_bars(0);}
         else{
             int wide=imin(innerW-unit(28),unit(turned?1000:590)),left=(innerW-wide)/2;
             place(READER,left,top+header,wide,innerH-header-unit(8));Rect rr;GetClientRect(ctrl[READER],&rr);
             int margin=unit(innerW<unit(620)?18:36);rr.l+=margin;rr.r-=margin;rr.t+=unit(23);rr.b-=unit(16);
-            SendMessageW(ctrl[READER],0x00b3,0,(I)&rr);
+            SendMessageW(ctrl[READER],0x00b3,0,(I)&rr);fit_text();refresh_footer();
         }
     }else {visible(TITLE,0);visible(ROTATE,0);visible(HIGHLIGHT,0);}
-    int showNav=showRead&&!lookupOpen;
+    visible(INDEX_BUTTON,0);visible(FOCUS_BUTTON,0);
+    if(showRead&&!focusMode){
+        visible(TITLE,0);place(INDEX_BUTTON,m,top,unit(46),unit(30));
+        place(FOCUS_BUTTON,m+unit(50),top,unit(80),unit(30));
+    }
+    int showNav=showRead&&!lookupOpen&&!focusMode;
     int navW=unit(55+54+56+55)+3*g,nx=(innerW-navW)/2,ny=h-bot+(unit(56)-bh)/2;
     if(showNav){place(PREV,nx,ny,unit(55),bh);nx+=unit(55)+g;place(PGEDIT,nx,ny+unit(4),unit(54),unit(28));nx+=unit(54)+g;
         place(GOTO,nx,ny,unit(56),bh);nx+=unit(56)+g;place(NEXT,nx,ny,unit(55),bh);}
@@ -210,7 +257,7 @@ static void layout(void){
         int row=h-unit(47),wid=imin(w-2*m,unit(650)),left=(w-wid)/2;
         place(WORD,left,row,wid-unit(177),bh);place(SEARCHWORD,left+wid-unit(169),row,unit(93),bh);
         place(CANCELWORD,left+wid-unit(69),row,unit(69),bh);
-    }else if(showRead){
+    }else if(showRead&&!focusMode){
         int row=compact?h-unit(43):ny;
         int left=compact?(w-unit(297))/2:w-m-unit(297);
         place(DISCUSS,left,row,unit(155),bh);place(DEFINE,left+unit(162),row,unit(135),bh);
@@ -251,7 +298,7 @@ static void change_book_type(void){
 }
 static void show_page(void){
     if(!hasBook)return;
-    ++seq;loading=0;discard_picture();free(pageFailure);pageFailure=0;
+    ++seq;sliceStart=sliceEnd=sectionLength=previousSlice=0;loading=0;discard_picture();free(pageFailure);pageFailure=0;
     scrollX=scrollY=0;dragging=0;
     if(current.kind==K_PDF){
         loading=1;PdfJob*j=calloc(1,sizeof(*j));
@@ -266,14 +313,36 @@ static void show_page(void){
     }
     layout();refresh_footer();idle_status();
     if(picture.pixels)scroll_bars(1);
-    else if(current.kind!=K_PDF&&layoutBook.count&&layoutBook.items[current.page].image<0)
-        SendMessageW(ctrl[READER],0x00b6,0,current.scroll);
+
     save_position(&current);
 }
 static void go_page(int page){
     if(!hasBook||total<=0)return;
     page=clampi(page,0,total-1);if(page==current.page){refresh_footer();return;}
     snapshot_offset();current.page=page;current.scroll=0;show_page();
+}
+static void turn_screen(int direction){
+    if(!hasBook||loading)return;
+    if((direction>0&&sliceEnd<sectionLength)||(direction<0&&sliceStart>0)){
+        current.scroll=100000+(direction>0?sliceEnd:previousSlice);layout();save_position(&current);return;
+    }
+    int next=current.page+direction;
+    if(next<0||next>=total)return;
+    current.page=next;current.scroll=(direction<0&&current.kind!=K_PDF&&layoutBook.items[next].image<0)?199999:0;show_page();
+}
+static void toggle_focus(void){
+    if(!hasBook)return;
+    if(!focusMode){
+        MonitorInfo mon={sizeof(mon)};
+        if(!GetMonitorInfoW(MonitorFromWindow(mainWin,2),&mon))return;
+        GetWindowRect(mainWin,&windowBeforeFocus);focusMode=1;lookupOpen=0;
+        styleBeforeFocus=SetWindowLongPtrW(mainWin,-16,(I)0x96000000u);
+        Rect r=mon.bounds;SetWindowPos(mainWin,0,r.l,r.t,r.r-r.l,r.b-r.t,0x34);
+    }else{
+        focusMode=0;SetWindowLongPtrW(mainWin,-16,styleBeforeFocus);Rect r=windowBeforeFocus;
+        SetWindowPos(mainWin,0,r.l,r.t,r.r-r.l,r.b-r.t,0x34);
+    }
+    layout();SetFocus(mainWin);
 }
 static void accept_pdf(PdfResult*r){
     if(!r)return;
@@ -405,6 +474,64 @@ static void appearance(void){
     for(int i=0;i<5;i++)AppendMenuW(warm,current.warmth==i?8:0,(U)(LOOK_WARM+i),levels[i]);
     AppendMenuW(m,0x10,(U)warm,L"Page warmth");AppendMenuW(m,0x800,0,0);AppendMenuW(m,0,1090,L"Reading chat link…");int cmd=pop(m,ctrl[LOOK]);if(cmd==1090)link_chat(0);else if(cmd)style_change(cmd);
 }
+typedef struct {int leaf,offset;} ChapterTarget;
+static int heading_line(const W *p,int n){
+    const W *words[]={L"chapter",L"part",L"section",L"book",L"introduction",L"conclusion",L"epilogue",L"prologue"};
+    if(n<1||n>120)return 0;
+    if(*p=='#')return 1;
+    for(int i=0;i<countof(words);i++){
+        int j=0;
+        while(j<n&&words[i][j]){
+            W c=p[j];if(c>='A'&&c<='Z')c+=32;
+            if(c!=words[i][j])break;j++;
+        }
+        if(!words[i][j]&&(j==n||p[j]==' '||p[j]==':'||p[j]=='\t'))return 1;
+    }
+    return 0;
+}
+static int index_entry(H menu,ChapterTarget **targets,int *count,int leaf,int offset,const W *label){
+    if(*count>=60000)return 0;
+    if((*count%32)==0){
+        ChapterTarget *next=realloc(*targets,(*count+32)*sizeof(**targets));
+        if(!next)return 0;*targets=next;
+    }
+    if(!AppendMenuW(menu,0,*count+1,label))return 0;
+    (*targets)[(*count)++]=(ChapterTarget){leaf,offset};return 1;
+}
+static void chapter_index(void){
+    H menu=CreatePopupMenu();if(!menu)return;
+    ChapterTarget *targets=0;int count=0;const W *last=L"";
+    for(int i=0;i<layoutBook.count;i++){
+        Leaf *leaf=&layoutBook.items[i];const W *name=leaf->title;
+        if(name&&*name&&_wcsicmp(name,last)){
+            if(!index_entry(menu,&targets,&count,i,0,name))break;
+            last=name;
+        }
+        if(current.kind!=K_TEXT||!leaf->text)continue;
+        const W *p=leaf->text;int offset=0;
+        while(*p){
+            int n=0;while(p[n]&&p[n]!='\r'&&p[n]!='\n')n++;
+            if(heading_line(p,n)){
+                W line[121];memcpy(line,p,n*sizeof(W));line[n]=0;
+                if(!index_entry(menu,&targets,&count,i,offset,line))break;
+            }
+            p+=n;offset+=n;if(*p=='\r'&&p[1]=='\n')p++;
+            if(*p){p++;offset++;}
+        }
+    }
+    if(!count){
+        for(int i=0;i<total;i+=imax(1,(total+39)/40)){
+            W label[40];_snwprintf(label,39,L"Page %d",i+1);
+            if(!index_entry(menu,&targets,&count,i,0,label))break;
+        }
+    }
+    int chosen=pop(menu,ctrl[INDEX_BUTTON]);
+    if(chosen>0&&chosen<=count){
+        ChapterTarget target=targets[chosen-1];current.page=target.leaf;
+        current.scroll=target.offset?100000+target.offset:0;show_page();
+    }
+    free(targets);
+}
 static void enter_page(void){
     W buf[24]={0};GetWindowTextW(ctrl[PGEDIT],buf,23);int n=0;
     for(int i=0;buf[i];i++){if(buf[i]<'0'||buf[i]>'9'){refresh_footer();return;}if(n<10000000)n=n*10+buf[i]-'0';}
@@ -470,7 +597,7 @@ static I canvas_proc(H h,D msg,U w,I l){
             if(GetKeyState(0x11)<0){style_change(dir<0?LOOK_BIG:LOOK_SMALL);return 0;}
             Rect r;GetClientRect(h,&r);int maxY=imax(0,scaledHeight-r.b);
             if((dir<0&&scrollY>0)||(dir>0&&scrollY<maxY))scroll_view(1,-wheel*unit(54)/120);
-            else if(!loading&&wheel)go_page(current.page+dir);return 0;
+            else if(!loading&&wheel)turn_screen(dir);return 0;
         }
         case 0x0114:case 0x0115:{
             int b=msg==0x115;ScrollInfo info={sizeof(info),0x17,0,0,0,0,0};GetScrollInfo(h,b,&info);int delta=0;
@@ -482,8 +609,9 @@ static I canvas_proc(H h,D msg,U w,I l){
     return DefWindowProcW(h,msg,w,l);
 }
 static I edit_reader_proc(H h,D msg,U w,I l){
+    if(msg==0x020a&&hasBook&&GetKeyState(0x11)>=0){turn_screen((short)HIGH(w)>0?-1:1);return 0;}
     I result=CallWindowProcW(oldReader,h,msg,w,l);
-    if(msg==0x0202&&marking){D a=0,b=0;SendMessageW(h,0xb0,(U)&a,(I)&b);if(a<b&&annotation(current.id,current.page,0,a,b,0,0)){text_mark(a,b,0,0,0);SendMessageW(h,0xb1,b,b);}}
+    if(msg==0x0202&&marking){D a=0,b=0;SendMessageW(h,0xb0,(U)&a,(I)&b);if(a<b&&annotation(current.id,current.page,0,a+sliceStart,b+sliceStart,0,0)){text_mark(a+sliceStart,b+sliceStart,0,0,0);SendMessageW(h,0xb1,b,b);}}
     if(msg==0x020a||msg==0x0115||msg==0x0101){if(hasBook&&!moving)SetTimer(mainWin,2,400,0);}
     return result;
 }
@@ -497,14 +625,14 @@ static void link_chat(int shareAfter){
 }
 static void discuss_page(void){
     if(!hasBook||loading)return;
-    const W*text=0;
-    if(current.kind!=K_PDF&&layoutBook.count&&layoutBook.items[current.page].image<0)text=layoutBook.items[current.page].text;
+    W *shown=0;const W*text=0;
+    if(current.kind!=K_PDF&&layoutBook.count&&layoutBook.items[current.page].image<0)text=shown=edit_string(ctrl[READER]);
     W*stored=reading_chat();W*target=chat_link(stored);free(stored);
     if(!target){
         int pick=MessageBoxW(mainWin,L"Use the same private ChatGPT conversation for every book? Choose Yes to paste the address of a chat inside your reading Project. Choose No to open ChatGPT for this page only.",L"Discuss your reading",0x23);
-        if(pick==6){link_chat(1);return;}if(pick!=7)return;
+        if(pick==6){free(shown);link_chat(1);return;}if(pick!=7){free(shown);return;}
     }
-    int result=share_page(mainWin,text,picture.pixels?&picture:0,target);free(target);
+    int result=share_page(mainWin,text,picture.pixels?&picture:0,target);free(shown);free(target);
     if(result==2)note(L"Page copied · Ctrl+V if needed");
     else MessageBoxW(mainWin,result?L"Page copied. Open ChatGPT and press Ctrl+V in the message box.":L"The page could not be copied. Try again once the page is visible.",L"Discuss page",0x40);
 }
@@ -541,7 +669,7 @@ static void on_create(H hwnd){
     button(DISCUSS,L"Discuss in ChatGPT");button(DEFINE,L"Google meaning");
     input(WORD,0,0);SendMessageW(ctrl[WORD],0xc5,100,0);SendMessageW(ctrl[WORD],0x1501,1,(I)L"Type or paste a word");
     button(SEARCHWORD,L"Search");button(CANCELWORD,L"Cancel");button(ROTATE,L"Rotate");button(HIGHLIGHT,L"Highlight");button(OPEN,L"Open book");button(SHELF,L"Bookshelf");button(LOOK,L"Aa");button(MARKS,L"☆ Bookmarks");
-    button(PREV,L"←");button(NEXT,L"→");button(GOTO,L"Go");input(PGEDIT,0,0);
+    button(INDEX_BUTTON,L"☰");button(FOCUS_BUTTON,L"Focus");button(PREV,L"←");button(NEXT,L"→");button(GOTO,L"Go");input(PGEDIT,0,0);
     label(FOOT,L"");label(BRAND,L"Book Nook");label(TITLE,L"");button(INTRO_OPEN,L"Choose a book");
     input(READER,1,1);oldReader=(WndProc)SetWindowLongPtrW(ctrl[READER],-4,(I)edit_reader_proc);
     control(CANVAS,L"BookNookCanvas",L"Book page",TABSTOP|VSCROLL|HSCROLL,0);
@@ -555,6 +683,8 @@ static void on_create(H hwnd){
 }
 static int keyboard(Msg*m){
     if(m->msg!=0x100)return 0;int key=(int)m->w,controlKey=GetKeyState(0x11)<0,shift=GetKeyState(0x10)<0;
+    if(focusMode&&key==27){toggle_focus();return 1;}
+    if(focusMode&&controlKey&&key!=0xbb&&key!=0xbd&&key!=0x6b&&key!=0x6d)return 1;
     if(lookupOpen&&GetFocus()==ctrl[WORD]){
         if(key==13){search_word();return 1;}if(key==27){lookupOpen=0;layout();return 1;}return 0;
     }
@@ -579,8 +709,8 @@ static int keyboard(Msg*m){
     if(!hasBook)return 0;
     if(GetFocus()==ctrl[PGEDIT]){if(key==13){enter_page();return 1;}return 0;}
     if(shift)return 0;
-    if(key==0x21||key==0x25){go_page(current.page-1);return 1;}
-    if(key==0x22||key==0x27){go_page(current.page+1);return 1;}
+    if(key==0x21||key==0x25){turn_screen(-1);return 1;}
+    if(key==0x22||key==0x27){turn_screen(1);return 1;}
     if(m->hwnd==ctrl[CANVAS]){
         if(key==0x26||key==0x28){scroll_view(1,key==0x26?-unit(48):unit(48));return 1;}
         if(key==0x24||key==0x23){go_page(key==0x24?0:total-1);return 1;}
@@ -624,6 +754,8 @@ static I main_proc(H h,D msg,U w,I l){
             if(id>=COVER_FIRST&&id<COVER_FIRST+COVER_COUNT){activate_cover(id-COVER_FIRST);return 0;}
             switch(id){
                 case OPEN:case INTRO_OPEN:choose_file();break;
+                case FOCUS_BUTTON:toggle_focus();break;
+                case INDEX_BUTTON:chapter_index();break;
                 case SHELF:choose_list(1);break;
                 case DISCUSS:discuss_page();break;case DEFINE:define_word();break;
                 case SEARCHWORD:search_word();break;case CANCELWORD:lookupOpen=0;layout();break;
@@ -631,12 +763,12 @@ static I main_proc(H h,D msg,U w,I l){
                 case ROTATE:turned=!turned;orientation(current.id,turned);paint_marks();layout();scroll_bars(1);break;
                 case HIGHLIGHT:{
                     D a=0,b=0;SendMessageW(ctrl[READER],0xb0,(U)&a,(I)&b);
-                    if(!picture.pixels&&current.kind!=K_PDF&&a<b){if(annotation(current.id,current.page,0,a,b,0,0)){restore_text_marks();SendMessageW(ctrl[READER],0xb1,b,b);}break;}
+                    if(!picture.pixels&&current.kind!=K_PDF&&a<b){if(annotation(current.id,current.page,0,a+sliceStart,b+sliceStart,0,0)){restore_text_marks();SendMessageW(ctrl[READER],0xb1,b,b);}break;}
                     marking=!marking;SetWindowTextW(ctrl[HIGHLIGHT],marking?L"✓ Highlight":L"Highlight");note(marking?L"Drag across a line":L"");break;
                 }
                 case MARKS:mark_menu();break;
-                case PREV:go_page(current.page-1);break;
-                case NEXT:go_page(current.page+1);break;
+                case PREV:turn_screen(-1);break;
+                case NEXT:turn_screen(1);break;
                 case GOTO:enter_page();break;
                 case LIB_GO:if(picker==1)choose_file();else list_select();break;
                 case LIB_DELETE:deleteMode=!deleteMode;shelf_page(shelfPage);layout();SetFocus(ctrl[COVER_FIRST]);break;
