@@ -67,7 +67,7 @@ static HR draw_pdf(H doc,int pageIndex,int width,PdfResult*r){
     hr=METHOD(doc,6,HR(*)(H,D,H*))(doc,(D)r->page,&page);if(hr<0)goto done;
     float dim[2]={0};hr=METHOD(page,10,HR(*)(H,float*))(page,dim);if(hr<0)goto done;
     if(!(dim[0]>0&&dim[1]>0)){hr=badFile;goto done;}
-    float ratio=dim[1]/dim[0];width=clampi(width,850,2100);
+    float ratio=dim[1]/dim[0];width=clampi(width,120,2100);
     if(ratio>0&&(float)width*ratio>2800.0f)width=imax(1,(int)(2800.0f/ratio));
     hr=CreateStreamOnHGlobal(0,1,&memory);if(hr<0)goto done;
     hr=CreateRandomAccessStreamOverStream(memory,0,&randomStream,&random);if(hr<0)goto done;
@@ -78,6 +78,15 @@ static HR draw_pdf(H doc,int pageIndex,int width,PdfResult*r){
     hr=METHOD(memory,5,HR(*)(H,int64_t,D,uint64_t*))(memory,0,0,0);if(hr<0)goto done;
     if(!decode_stream(memory,&r->image))hr=badFile;
 done:release(op);release(opts);release(random);release(memory);close_resource(page);return hr;
+}
+int pdf_cover(const W *path,Picture *out){
+    H stream=0,doc=0;
+    PdfResult result={0};
+    HR hr=open_pdf(path,&stream,&doc);
+    if(hr>=0)hr=draw_pdf(doc,0,200,&result);
+    release(doc);close_resource(stream);
+    *out=result.image;
+    return hr>=0&&out->pixels;
 }
 static void free_job(PdfJob*j){if(j){free(j->path);free(j);}}
 static D render_worker(H unused){

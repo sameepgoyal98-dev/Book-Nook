@@ -15,6 +15,8 @@ int open_text_book(const W*path,int is_epub,Book*book,W**error);
 void free_book(Book*);
 typedef struct {int w,h;D *pixels;} Picture;
 void free_picture(Picture*);
+int epub_cover(const W*,Picture*);
+int pdf_cover(const W*,Picture*);
 int decode_picture(const B*,int,Picture*);
 typedef struct {int seq,page,wantWidth;W *path;} PdfJob;
 typedef struct {int seq,page,count;HR error;Picture image;} PdfResult;

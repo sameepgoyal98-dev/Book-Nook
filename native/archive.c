@@ -3,7 +3,7 @@
 #define MAX_ENTRY (32*1024*1024)
 #define MAX_TOTAL_TEXT (36*1024*1024)
 typedef struct {char *name;D compressed,plain,offset,crc;int method,flags;} Entry;
-struct Archive {Bytes file;Entry *entries;int count;};
+struct Archive {Bytes file;Entry *entries;int count;char path[4096],encoded[4096];};
 static unsigned u16(const B*p){return p[0]|((unsigned)p[1]<<8);}
 static D u32(const B*p){return u16(p)|((D)u16(p+2)<<16);}
 static int inside(size_t start,size_t len,size_t size){return start<=size && len<=size-start;}
@@ -81,8 +81,8 @@ static int inflate_raw(const B*in,size_t ins,B*out,size_t outsize){
     return pos==outsize;
 }
 static D crc32_bytes(const B*data,int n){
-    static D table[256];static int made=0;
-    if(!made){for(D i=0;i<256;i++){D c=i;for(int j=0;j<8;j++)c=(c>>1)^((0u-(c&1u))&0xedb88320u);table[i]=c;}made=1;}
+    D table[256];
+    {for(D i=0;i<256;i++){D c=i;for(int j=0;j<8;j++)c=(c>>1)^((0u-(c&1u))&0xedb88320u);table[i]=c;}}
     D c=0xffffffff;for(int i=0;i<n;i++)c=table[(c^data[i])&255]^(c>>8);
     return ~c;
 }
@@ -213,7 +213,7 @@ static int resolve_entry(Archive*z,int base,const W*ref){
     if(!ref||!*ref)return -1;
     int units=(int)wcslen(ref);if(units>4095)return -1;
     /* The EPUB parser runs on the UI thread. Keep the large path buffers off its stack. */
-    static char path[4096],encoded[4096];int prefix=0;
+    char *path=z->path,*encoded=z->encoded;int prefix=0;
     if(base>=0&&ref[0]!='/'){const char*name=z->entries[base].name;for(int i=0;name[i];i++)if(name[i]=='/')prefix=i+1;if(prefix>=4095)return -1;memcpy(path,name,(size_t)prefix);}
     int n=0;while(n<units&&ref[n]!='#'&&ref[n]!='?')n++;
     if(!n)return base;
@@ -278,11 +278,54 @@ static int chapter(Book*b,int located,const W*html){
     int ok=flush_run(b,&body,heading.s);free(heading.s);return ok;
 }
 typedef struct {W*id;int file;} Item;
-static int parse_epub(Book*b,W**err){
-    Archive*z=b->zip;int ctr=entry_for(z,"META-INF/container.xml");W*c=entry_text(z,ctr);if(!c)return 0;
+static int package_index(Archive *z){
+    int ctr=entry_for(z,"META-INF/container.xml");W*c=entry_text(z,ctr);if(!c)return -1;
     const W*p=c;Tag t;int package=-1;
     while(next_tag(&p,&t))if(!t.close&&tagis(&t,L"rootfile")){W*ref=attr(&t,L"full-path");package=resolve_entry(z,-1,ref);free(ref);if(package>=0)break;}
-    free(c);W*opf=entry_text(z,package);if(!opf)return 0;
+    free(c);return package;
+}
+static int has_cover_property(const W *value){
+    while(value&&*value){
+        while(space(*value))value++;
+        const W *start=value;
+        while(*value&&!space(*value))value++;
+        if(same(start,(int)(value-start),L"cover-image"))return 1;
+    }
+    return 0;
+}
+int epub_cover(const W *path,Picture *out){
+    Archive *z=read_zip(read_bytes(path,MAX_FILE));
+    if(!z)return 0;
+    int package=package_index(z),image=-1;
+    W *opf=entry_text(z,package),*coverId=0;
+    Tag tag;
+    const W *cursor=opf;
+    while(cursor&&next_tag(&cursor,&tag)){
+        if(tag.close||!tagis(&tag,L"meta"))continue;
+        W *name=attr(&tag,L"name");
+        int cover=name&&!_wcsicmp(name,L"cover");free(name);
+        if(cover){coverId=attr(&tag,L"content");break;}
+    }
+    cursor=opf;
+    while(cursor&&next_tag(&cursor,&tag)){
+        if(tag.close||!tagis(&tag,L"item"))continue;
+        W *properties=attr(&tag,L"properties"),*id=attr(&tag,L"id");
+        int cover=has_cover_property(properties)||(id&&coverId&&!_wcsicmp(id,coverId));
+        free(properties);free(id);
+        if(cover){
+            W *href=attr(&tag,L"href");image=resolve_entry(z,package,href);free(href);
+            if(image>=0)break;
+        }
+    }
+    Bytes bytes=unzip_at(z,image);
+    int ok=decode_picture(bytes.bytes,bytes.size,out);
+    free(bytes.bytes);free(opf);free(coverId);close_zip(z);return ok;
+}
+static int parse_epub(Book*b,W**err){
+    Archive*z=b->zip;
+    int package=package_index(z);
+    W*opf=entry_text(z,package);if(!opf)return 0;
+    const W *p;Tag t;
     Item*items=calloc((size_t)z->count,sizeof(Item));int count=0,ok=1;size_t expanded=0;int missed=0;
     if(!items){free(opf);return 0;}
     p=opf;while(next_tag(&p,&t))if(!t.close&&tagis(&t,L"item")&&count<z->count){W*id=attr(&t,L"id"),*href=attr(&t,L"href");int idx=resolve_entry(z,package,href);free(href);

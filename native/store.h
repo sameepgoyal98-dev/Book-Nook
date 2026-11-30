@@ -9,6 +9,8 @@ int import_book(const W*,int,int*);
 int stored_book(int,Record*);
 void clear_record(Record*);
 int last_book(void);
+int delete_book(int id);
+void clean_deleted_files(void);
 int save_position(Record*);
 int mark_present(int,int);
 int change_mark(int,int);

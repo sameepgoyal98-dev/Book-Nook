@@ -3,6 +3,7 @@ static db_t *db;
 static W *shelfDir;
 static const char schema[]=
     "PRAGMA foreign_keys=ON;"
+    "CREATE TABLE IF NOT EXISTS removed_books(id INTEGER PRIMARY KEY,kind INTEGER);"
     "CREATE TABLE IF NOT EXISTS reading_chat(id INTEGER PRIMARY KEY,url TEXT NOT NULL);"
     "CREATE TABLE IF NOT EXISTS highlights(id INTEGER PRIMARY KEY,book INTEGER,page INTEGER,type INTEGER,a INTEGER,b INTEGER,c INTEGER,d INTEGER);"
     "CREATE INDEX IF NOT EXISTS highlighted_page ON highlights(book,page,type);"
@@ -24,16 +25,16 @@ int store_open(void){
     W*database=append_path(root,L"reader.sqlite");shelfDir=append_path(root,L"Books");free(root);
     if(!database||!shelfDir){free(database);return 0;}CreateDirectoryW(shelfDir,0);
     int ok=sqlite3_open16(database,&db)==0;free(database);if(!ok)return 0;
-    sqlite3_busy_timeout(db,3000);return sql(schema);
+    sqlite3_busy_timeout(db,3000);if(!sql(schema))return 0;clean_deleted_files();return 1;
 }
-void store_close(void){if(db)sqlite3_close(db);db=0;free(shelfDir);}
+void store_close(void){if(db){clean_deleted_files();sqlite3_close(db);}db=0;free(shelfDir);}
 int import_book(const W*path,int kind,int*out){
     if(!sql("BEGIN IMMEDIATE"))return 0;
     stmt_t*q=prepare("SELECT id FROM books WHERE original=?");
     int id=0,added=0,ok=0;W*dest=0;W*tmp=0;
     if(!q)goto end;textparam(q,1,path);if(sqlite3_step(q)==100)id=sqlite3_column_int(q,0);sqlite3_finalize(q);
     if(!id){const W*title=wcsrchr(path,'\\');title=title?title+1:path;
-        q=prepare("INSERT INTO books(original,title,kind) VALUES(?,?,?)");if(!q)goto end;
+        q=prepare("INSERT INTO books(id,original,title,kind) SELECT MAX(COALESCE((SELECT MAX(id) FROM books),0),COALESCE((SELECT MAX(id) FROM removed_books),0))+1,?,?,?");if(!q)goto end;
         textparam(q,1,path);textparam(q,2,title);sqlite3_bind_int(q,3,kind);if(!done(q))goto end;
         id=(int)sqlite3_last_insert_rowid(db);added=1;
     }
@@ -48,6 +49,43 @@ int import_book(const W*path,int kind,int*out){
     if(!sql("COMMIT"))goto end;
     *out=id;ok=1;
 end:if(!ok){sql("ROLLBACK");if(tmp)DeleteFileW(tmp);if(added&&dest)DeleteFileW(dest);}free(tmp);free(dest);return ok;
+}
+static int apply_book_id(const char *statement,int id){
+    stmt_t *query=prepare(statement);
+    if(!query)return 0;
+    sqlite3_bind_int(query,1,id);
+    return done(query);
+}
+int delete_book(int id){
+    if(id<=0||!sql("BEGIN IMMEDIATE"))return 0;
+    /* Keep IDs reserved so a delayed cleanup cannot erase a newly imported book. */
+    int ok=apply_book_id("INSERT INTO removed_books(id,kind) SELECT id,kind FROM books WHERE id=?",id)
+        && apply_book_id("DELETE FROM highlights WHERE book=?",id)
+        && apply_book_id("DELETE FROM marks WHERE book=?",id)
+        && apply_book_id("DELETE FROM orientation WHERE book=?",id)
+        && apply_book_id("DELETE FROM books WHERE id=?",id)
+        && sql("COMMIT");
+    if(!ok)sql("ROLLBACK");
+    return ok;
+}
+void clean_deleted_files(void){
+    if(!sql("BEGIN IMMEDIATE"))return;
+    stmt_t *query=prepare("SELECT id,kind FROM removed_books WHERE kind IS NOT NULL AND id NOT IN (SELECT id FROM books) ORDER BY id");
+    if(query){
+        while(sqlite3_step(query)==100){
+            int id=sqlite3_column_int(query,0);
+            W *copy=shelf_copy(id,sqlite3_column_int(query,1));
+            if(copy){
+                D attrs=GetFileAttributesW(copy);
+                if(attrs!=0xffffffff&&(attrs&1))SetFileAttributesW(copy,attrs&~1u);
+                if(DeleteFileW(copy)||GetLastError()==2)
+                    apply_book_id("UPDATE removed_books SET kind=NULL WHERE id=?",id);
+                free(copy);
+            }
+        }
+        sqlite3_finalize(query);
+    }
+    if(!sql("COMMIT"))sql("ROLLBACK");
 }
 void clear_record(Record*r){free(r->title);free(r->file);memset(r,0,sizeof(*r));}
 int stored_book(int id,Record*r){

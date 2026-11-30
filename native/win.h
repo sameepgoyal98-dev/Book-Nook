@@ -45,7 +45,7 @@ size_t strlen(const char*);int strcmp(const char*,const char*);int _stricmp(cons
 size_t wcslen(const W*);int _wcsicmp(const W*,const W*);int wcsncmp(const W*,const W*,size_t);W *wcsrchr(const W*,W);int _snwprintf(W*,size_t,const W*,...);
 H GetModuleHandleW(const W*);void ExitProcess(D);D GetLastError(void);H GetProcessHeap(void);
 H CreateFileW(const W*,D,D,H,D,D,H);int ReadFile(H,void*,D,D*,H);int GetFileSizeEx(H,int64_t*);
-int CloseHandle(H);int CreateDirectoryW(const W*,H);D GetFileAttributesW(const W*);int GetFileAttributesExW(const W*,int,FileInfo*);
+int CloseHandle(H);int CreateDirectoryW(const W*,H);D GetFileAttributesW(const W*);int SetFileAttributesW(const W*,D);int GetFileAttributesExW(const W*,int,FileInfo*);
 int CopyFileW(const W*,const W*,int);int MoveFileExW(const W*,const W*,D);int DeleteFileW(const W*);D GetCurrentProcessId(void);
 int MultiByteToWideChar(D,D,const char*,int,W*,int);int WideCharToMultiByte(D,D,const W*,int,char*,int,const char*,int*);
 D GetFullPathNameW(const W*,D,W*,W**);W *GetCommandLineW(void);H LocalFree(H);H GlobalAlloc(D,size_t);H GlobalLock(H);int GlobalUnlock(H);H GlobalFree(H);

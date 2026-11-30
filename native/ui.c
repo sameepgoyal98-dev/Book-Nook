@@ -3,7 +3,7 @@
 
 enum Control {
     OPEN=101, SHELF, LOOK, MARKS, PREV, NEXT, ROTATE, HIGHLIGHT, GOTO, PGEDIT, FOOT, BRAND, TITLE, INTRO_OPEN,
-    READER, CANVAS, DISCUSS, DEFINE, WORD, SEARCHWORD, CANCELWORD, LIB_LIST, LIB_GO, LIB_BACK, LIB_HEAD
+    READER, CANVAS, DISCUSS, DEFINE, WORD, SEARCHWORD, CANCELWORD, LIB_LIST, LIB_GO, LIB_BACK, LIB_DELETE, LIB_PREVIOUS, LIB_NEXT, LIB_HEAD
 };
 enum {LOOK_SMALL=1001, LOOK_BIG, LOOK_RESET, LOOK_LIGHT, LOOK_PAPER, LOOK_NIGHT, LOOK_WARM=1010, MARK_TOGGLE=1030, MARK_LIST};
 #define CHILD 0x40000000u
@@ -46,7 +46,7 @@ static void visible(int id,int yes){if(ctrl[id])ShowWindow(ctrl[id],yes?5:0);}
 static void hide_group(int a,int b){for(int i=a;i<=b;i++)visible(i,0);}
 static H font(int logical,int weight,const W*face){return CreateFontW(-unit(logical),0,0,0,weight,0,0,0,1,0,0,5,0,face);}
 static void typeface(int id,H f){SendMessageW(ctrl[id],MSG_FONT,(U)f,1);}
-static int is_button(int id){switch(id){case DISCUSS:case DEFINE:case SEARCHWORD:case CANCELWORD:case OPEN:case ROTATE:case HIGHLIGHT:case SHELF:case LOOK:case MARKS:case PREV:case NEXT:case GOTO:case INTRO_OPEN:case LIB_GO:case LIB_BACK:return 1;default:return 0;}}
+static int is_button(int id){switch(id){case DISCUSS:case DEFINE:case SEARCHWORD:case CANCELWORD:case OPEN:case ROTATE:case HIGHLIGHT:case SHELF:case LOOK:case MARKS:case PREV:case NEXT:case GOTO:case INTRO_OPEN:case LIB_GO:case LIB_DELETE:case LIB_PREVIOUS:case LIB_NEXT:case LIB_BACK:return 1;default:return 0;}}
 static H control(int id,const W*cls,const W*label,D flags,D ex){
     H h=CreateWindowExW(ex,cls,label,CHILD|flags,0,0,1,1,mainWin,(H)(U)id,instance,0);
     ctrl[id]=h;return h;
@@ -168,6 +168,7 @@ static void scroll_bars(int restore){
     bookPage=(Rect){padX,padY,padX+scaledWidth,padY+scaledHeight};
     InvalidateRect(view,0,0);
 }
+#include "shelf.inc"
 static void layout(void){
     if(!ready||moving)return;moving=1;
     Rect r;GetClientRect(mainWin,&r);int w=r.r,h=r.b;
@@ -180,7 +181,7 @@ static void layout(void){
     place(LOOK,right-unit(narrow?48:117),y,unit(narrow?48:117),bh);
     SetWindowTextW(ctrl[LOOK],narrow?L"Aa":L"Aa  Appearance");
     EnableWindow(ctrl[LOOK],hasBook);EnableWindow(ctrl[MARKS],hasBook);
-    hide_group(LIB_LIST,LIB_HEAD);
+    hide_group(LIB_LIST,LIB_HEAD);hide_group(COVER_FIRST,COVER_FIRST+COVER_COUNT-1);
     int compact=base_units(w)<950;
     if(hasBook&&!picker&&compact&&!lookupOpen)bot+=unit(43);
     readArea=(Rect){0,top,w,h-bot};
@@ -216,7 +217,24 @@ static void layout(void){
         EnableWindow(ctrl[DISCUSS],!loading&&(picture.pixels||(current.kind!=K_PDF&&layoutBook.count&&layoutBook.items[current.page].image<0)));
     }
     if(!hasBook&&!picker)place(INTRO_OPEN,(w-unit(152))/2,top+innerH/2+unit(47),unit(152),unit(42));
-    if(picker){
+    if(picker==1){
+        int pw=imin(w-2*m,unit(920)),px=(w-pw)/2,py=top+unit(9);
+        place(LIB_HEAD,px,py,pw,unit(34));py+=unit(40);
+        int bottom=h-unit(65),available=imax(unit(48),bottom-py-unit(6));
+        int columns=(pw<unit(630)&&available>unit(245))?2:4;
+        int rows=columns==2?2:1;
+        int cellH=imin(unit(225),available/rows),cellW=pw/columns;
+        for(int i=0;i<COVER_COUNT;i++)if(tiles[i].id)
+            place(COVER_FIRST+i,px+(i%columns)*cellW,py+(i/columns)*cellH,cellW,cellH);
+        place(LIB_BACK,px,bottom,unit(72),bh);
+        if(shelfCount){
+            place(LIB_DELETE,px+unit(79),bottom,unit(115),bh);
+            if(shelfCount>COVER_COUNT){
+                place(LIB_PREVIOUS,px+pw-unit(160),bottom,unit(78),bh);
+                place(LIB_NEXT,px+pw-unit(76),bottom,unit(76),bh);
+            }
+        }else place(LIB_GO,px+unit(80),bottom,unit(112),bh);
+    }else if(picker){
         int pw=imin(w-2*m,unit(660)),px=(w-pw)/2,py=top+unit(28);
         place(LIB_HEAD,px,py,pw,unit(38));py+=unit(48);
         place(LIB_LIST,px,py,pw,imax(unit(70),h-py-unit(86)));
@@ -304,15 +322,43 @@ static void list_row(int value,const W*name,void*unused){
     (void)unused;I i=SendMessageW(ctrl[LIB_LIST],0x180,0,(I)name);
     if(i>=0)SendMessageW(ctrl[LIB_LIST],0x19a,(U)i,value);
 }
-static void choose_list(int mode){
-    if(mode==2&&!hasBook)return;
-    if(picker==mode){picker=0;layout();return;}
-    flush();picker=mode;SendMessageW(ctrl[LIB_LIST],0x184,0,0);
+static void populate_list(int mode,int page){
+    picker=mode;SendMessageW(ctrl[LIB_LIST],0x184,0,0);
     int n=mode==1?list_books(list_row,0):list_marks(current.id,list_row,0);
     SetWindowTextW(ctrl[LIB_HEAD],mode==1?(n?L"Your bookshelf":L"Your bookshelf is empty"):(n?L"Your bookmarks":L"No bookmarks in this book"));
     SetWindowTextW(ctrl[LIB_GO],mode==1?(n?L"Read book":L"Open book"):L"Go to page");
     EnableWindow(ctrl[LIB_GO],n>0||mode==1);if(n)SendMessageW(ctrl[LIB_LIST],0x186,0,0);
-    layout();SetFocus(n?ctrl[LIB_LIST]:ctrl[LIB_GO]);
+    if(mode==1){shelfCount=n;shelf_page(page);}
+    layout();SetFocus(n?(mode==1?ctrl[COVER_FIRST]:ctrl[LIB_LIST]):ctrl[LIB_GO]);
+}
+static void choose_list(int mode){
+    if(mode==2&&!hasBook)return;
+    if(picker==mode){picker=0;layout();return;}
+    flush();deleteMode=0;populate_list(mode,0);
+}
+static void activate_cover(int slot){
+    if(picker!=1||slot<0||slot>=COVER_COUNT||!tiles[slot].id)return;
+    int id=tiles[slot].id;
+    if(!deleteMode){open_id(id);return;}
+    WideBuf prompt={0};add_text(&prompt,L"Delete “");add_text(&prompt,tiles[slot].title);
+    add_text(&prompt,L"” from Book Nook?\r\n\r\nThis removes its bookshelf copy, highlights, bookmarks and reading progress. Your original file stays where it is.");
+    W *question=finish_text(&prompt);if(!question)return;
+    int confirmed=MessageBoxW(mainWin,question,L"Delete book",0x124)==6;
+    free(question);if(!confirmed)return;
+    if(!delete_book(id)){
+        MessageBoxW(mainWin,L"Could not delete this book. Please try again.",L"Bookshelf",0x30);return;
+    }
+    if(hasBook&&current.id==id){
+        ++seq;hasBook=loading=marking=turned=lookupOpen=total=0;
+        cancel_paste();KillTimer(mainWin,2);
+        PdfJob *clear=calloc(1,sizeof(*clear));if(clear)pdf_request(clear);
+        discard_picture();free_book(&layoutBook);clear_record(&current);
+        free(pageFailure);pageFailure=0;
+        SetWindowTextW(ctrl[READER],L"");SetWindowTextW(mainWin,L"Book Nook");
+        note(L"");palette();fonts();refresh_footer();
+    }
+    clean_deleted_files();SetTimer(mainWin,3,1400,0);
+    deleteMode=0;populate_list(1,shelfPage);
 }
 static void list_select(void){
     int mode=picker;I pos=SendMessageW(ctrl[LIB_LIST],0x188,0,0);
@@ -500,7 +546,10 @@ static void on_create(H hwnd){
     input(READER,1,1);oldReader=(WndProc)SetWindowLongPtrW(ctrl[READER],-4,(I)edit_reader_proc);
     control(CANVAS,L"BookNookCanvas",L"Book page",TABSTOP|VSCROLL|HSCROLL,0);
     control(LIB_LIST,L"LISTBOX",L"Books",TABSTOP|VSCROLL|0x1u|0x100u|0x80u,0x200u);
-    originalShelf=(WndProc)SetWindowLongPtrW(ctrl[LIB_LIST],-4,(I)shelf_proc);SendMessageW(ctrl[LIB_LIST],0x1a0,0,unit(38));button(LIB_GO,L"Read book");button(LIB_BACK,L"Back");label(LIB_HEAD,L"Your bookshelf");fonts();
+    originalShelf=(WndProc)SetWindowLongPtrW(ctrl[LIB_LIST],-4,(I)shelf_proc);SendMessageW(ctrl[LIB_LIST],0x1a0,0,unit(38));button(LIB_GO,L"Read book");button(LIB_BACK,L"Back");label(LIB_HEAD,L"Your bookshelf");
+    button(LIB_DELETE,L"Delete book");button(LIB_PREVIOUS,L"Previous");button(LIB_NEXT,L"Next");
+    for(int i=0;i<COVER_COUNT;i++)button(COVER_FIRST+i,L"Book");
+    fonts();
     for(int id=OPEN;id<=LIB_HEAD;id++)if(!ctrl[id]){MessageBoxW(hwnd,L"Windows could not create the reading controls.",L"Book Nook",0x10);PostMessageW(hwnd,0x10,0,0);return;}
     ready=1;pdf_start(hwnd);DragAcceptFiles(hwnd,1);layout();
 }
@@ -521,6 +570,11 @@ static int keyboard(Msg*m){
         return 0;
     }
     if(key==27&&picker){picker=0;layout();return 1;}
+    if(picker==1){
+        H focus=GetFocus();
+        for(int i=0;i<COVER_COUNT;i++)if(focus==ctrl[COVER_FIRST+i]&&key==13){activate_cover(i);return 1;}
+        return 0;
+    }
     if(picker){if(key==13&&GetFocus()==ctrl[LIB_LIST]){list_select();return 1;}return 0;}
     if(!hasBook)return 0;
     if(GetFocus()==ctrl[PGEDIT]){if(key==13){enter_page();return 1;}return 0;}
@@ -552,7 +606,12 @@ static I main_proc(H h,D msg,U w,I l){
         }
         case 0x000f:paint_main();return 0;
         case 0x0014:return 1;
-        case 0x002b:paint_button((DrawItem*)l);return 1;
+        case 0x002b:{
+            DrawItem *item=(DrawItem*)l;
+            if(item->ctlId>=COVER_FIRST&&item->ctlId<COVER_FIRST+COVER_COUNT)paint_cover(item);
+            else paint_button(item);
+            return 1;
+        }
         case 0x0133:case 0x0134:case 0x0138:{
             H dc=(H)w,c=(H)l;int reading=c==ctrl[READER],editing=c==ctrl[PGEDIT]||c==ctrl[LIB_LIST];
             D back=reading?paper:editing?panel:bg;SetBkColor(dc,back);
@@ -562,6 +621,7 @@ static I main_proc(H h,D msg,U w,I l){
         case WM_COMMAND:{
             int id=LOW(w),evt=HIGH(w);if(id==LIB_LIST&&evt==2){list_select();return 0;}
             if(evt)return 0;
+            if(id>=COVER_FIRST&&id<COVER_FIRST+COVER_COUNT){activate_cover(id-COVER_FIRST);return 0;}
             switch(id){
                 case OPEN:case INTRO_OPEN:choose_file();break;
                 case SHELF:choose_list(1);break;
@@ -578,19 +638,22 @@ static I main_proc(H h,D msg,U w,I l){
                 case PREV:go_page(current.page-1);break;
                 case NEXT:go_page(current.page+1);break;
                 case GOTO:enter_page();break;
-                case LIB_GO:list_select();break;
+                case LIB_GO:if(picker==1)choose_file();else list_select();break;
+                case LIB_DELETE:deleteMode=!deleteMode;shelf_page(shelfPage);layout();SetFocus(ctrl[COVER_FIRST]);break;
+                case LIB_PREVIOUS:case LIB_NEXT:shelf_page(shelfPage+(id==LIB_NEXT?1:-1));layout();SetFocus(ctrl[COVER_FIRST]);break;
                 case LIB_BACK:picker=0;layout();break;
             }
             return 0;
         }
         case 0x0233:{H drop=(H)w;D n=DragQueryFileW(drop,0,0,0);W*file=calloc((size_t)n+2,2);
             if(n&&file){DragQueryFileW(drop,0,file,n+1);open_path(file);}free(file);DragFinish(drop);return 0;}
+        case COVER_DONE:accept_cover((CoverJob*)l);return 0;
         case PDF_DONE:accept_pdf((PdfResult*)l);return 0;
         case WM_APP+7:{
             int id=last_book();if(startupPath){open_path(startupPath);free(startupPath);startupPath=0;}
             if(!didOpen&&id)choose_list(1);return 0;
         }
-        case 0x0113:if(w==2){KillTimer(h,2);if(hasBook&&!loading)flush();}return 0;
+        case 0x0113:if(w==3){KillTimer(h,3);clean_deleted_files();return 0;}if(w==2){KillTimer(h,2);if(hasBook&&!loading)flush();}return 0;
         case 0x0010:cancel_paste();flush();DestroyWindow(h);return 0;
         case 2:ready=0;PostQuitMessage(0);return 0;
     }
@@ -621,6 +684,6 @@ void book_nook_start(void){
         if(messageInLoop.msg==0x100&&messageInLoop.w==9&&IsDialogMessageW(window,&messageInLoop))continue;
         TranslateMessage(&messageInLoop);DispatchMessageW(&messageInLoop);
     }
-    pdf_stop();discard_picture();free_book(&layoutBook);clear_record(&current);store_close();free(message);free(pageFailure);
+    pdf_stop();if(coverThread){WaitForSingleObject(coverThread,0xffffffff);CloseHandle(coverThread);}clear_tiles();discard_picture();free_book(&layoutBook);clear_record(&current);store_close();free(message);free(pageFailure);
     if(gdiToken)GdiplusShutdown(gdiToken);if(init>=0)CoUninitialize();ExitProcess(0);
 }
