@@ -20,6 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Prepare reader and launcher
+        id: prepare
         shell: pwsh
         env:
           REQUESTED_VERSION: ${{ inputs.version }}
@@ -28,14 +29,14 @@ jobs:
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Version must have three numeric parts.' }
           $bytes = [Convert]::FromBase64String((Get-Content release/BookNook.exe.b64 -Raw))
           [IO.File]::WriteAllBytes('BookNookReader.exe', $bytes)
-          "internal static class BuildInfo { public const string Version = \"$version\"; public const string Repository = \"sameepgoyal98-dev/Book-Nook\"; }" | Set-Content BuildInfo.cs
+          "internal static class BuildInfo { public const string Version = `"$version`"; public const string Repository = `"sameepgoyal98-dev/Book-Nook`"; }" | Set-Content BuildInfo.cs
           & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /out:BookNook.exe /reference:System.Web.Extensions.dll /reference:System.Windows.Forms.dll /resource:BookNookReader.exe,reader Launcher.cs BuildInfo.cs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          "VERSION=$version" | Out-File $env:GITHUB_OUTPUT -Append
+          "version=$version" >> $env:GITHUB_OUTPUT
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          $version = ((Get-Content $env:GITHUB_OUTPUT -Raw) -split 'VERSION=')[-1].Trim()
+          $version = '${{ steps.prepare.outputs.version }}'
           gh release create "v$version" BookNook.exe BookNookReader.exe --target $env:GITHUB_SHA --title "Book Nook $version" --notes "Windows desktop reader. Updates are checked when the launcher starts."
