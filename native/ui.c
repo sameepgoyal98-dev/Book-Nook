@@ -814,7 +814,7 @@ static int reading_tap(const Msg *m){
        (m->hwnd!=mainWin&&m->hwnd!=ctrl[READER]&&m->hwnd!=ctrl[CANVAS])){
         if(down||up){held=0;priorZone=0;suppress=0;}return 0;
     }
-    Point p=m->pt,origin={0};ClientToScreen(mainWin,&origin);
+    Point p=m->point,origin={0};ClientToScreen(mainWin,&origin);
     int x=p.x-origin.x,y=p.y-origin.y,width=readArea.r;
     int region=y<readArea.t||y>readArea.b||x<0||x>=width?0:
         y>=readArea.b-unit(64)?3:x<width/3?1:x>=width-width/3?2:0;
