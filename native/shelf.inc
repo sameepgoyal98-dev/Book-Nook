@@ -1,9 +1,9 @@
 /* The four shelf controls retain native button focus, keyboard and screen-reader support. */
-enum { COVER_FIRST=150, COVER_COUNT=4, COVER_DONE=WM_APP+22 };
+enum { COVER_FIRST=150, COVER_COUNT=4, REMOVE_FIRST=164, COVER_DONE=WM_APP+22 };
 typedef struct {int id,attempted; W *title; Picture image;} CoverTile;
 typedef struct {int id,kind; W *path; Picture image;} CoverJob;
 static CoverTile tiles[COVER_COUNT];
-static int shelfPage,shelfCount,deleteMode;
+static int shelfPage,shelfCount;
 static H coverThread;
 
 static void clear_tiles(void){
@@ -75,8 +75,7 @@ static void shelf_page(int page){
         }
         clear_record(&r);
     }
-    SetWindowTextW(ctrl[LIB_HEAD],!shelfCount?L"Your bookshelf is empty":deleteMode?L"Choose a book to delete":L"Your bookshelf");
-    SetWindowTextW(ctrl[LIB_DELETE],deleteMode?L"Cancel":L"Delete book");
+    SetWindowTextW(ctrl[LIB_HEAD],!shelfCount?L"Your bookshelf is empty":L"Your bookshelf");
     EnableWindow(ctrl[LIB_PREVIOUS],shelfPage>0);
     EnableWindow(ctrl[LIB_NEXT],(shelfPage+1)*COVER_COUNT<shelfCount);
     next_cover();

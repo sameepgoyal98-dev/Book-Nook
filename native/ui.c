@@ -3,7 +3,7 @@
 
 enum Control {
     OPEN=101, SHELF, LOOK, MARKS, PREV, NEXT, ROTATE, HIGHLIGHT, GOTO, PGEDIT, FOOT, BRAND, TITLE, INTRO_OPEN,
-    READER, CANVAS, DISCUSS, DEFINE, WORD, SEARCHWORD, CANCELWORD, LIB_LIST, LIB_GO, LIB_BACK, LIB_DELETE, LIB_PREVIOUS, LIB_NEXT, LIB_HEAD
+    READER, CANVAS, DISCUSS, DEFINE, WORD, SEARCHWORD, CANCELWORD, LIB_LIST, LIB_GO, LIB_BACK, LIB_PREVIOUS, LIB_NEXT, LIB_HEAD
 };
 enum {LOOK_SMALL=1001, LOOK_BIG, LOOK_RESET, LOOK_LIGHT, LOOK_PAPER, LOOK_NIGHT, LOOK_WARM=1010, MARK_TOGGLE=1030, MARK_LIST};
 #define CHILD 0x40000000u
@@ -50,7 +50,7 @@ static void visible(int id,int yes){if(ctrl[id])ShowWindow(ctrl[id],yes?5:0);}
 static void hide_group(int a,int b){for(int i=a;i<=b;i++)visible(i,0);}
 static H font(int logical,int weight,const W*face){return CreateFontW(-unit(logical),0,0,0,weight,0,0,0,1,0,0,5,0,face);}
 static void typeface(int id,H f){SendMessageW(ctrl[id],MSG_FONT,(U)f,1);}
-static int is_button(int id){switch(id){case DISCUSS:case DEFINE:case SEARCHWORD:case CANCELWORD:case OPEN:case ROTATE:case HIGHLIGHT:case SHELF:case LOOK:case MARKS:case PREV:case NEXT:case GOTO:case INTRO_OPEN:case LIB_GO:case LIB_DELETE:case LIB_PREVIOUS:case LIB_NEXT:case LIB_BACK:return 1;default:return 0;}}
+static int is_button(int id){switch(id){case DISCUSS:case DEFINE:case SEARCHWORD:case CANCELWORD:case OPEN:case ROTATE:case HIGHLIGHT:case SHELF:case LOOK:case MARKS:case PREV:case NEXT:case GOTO:case INTRO_OPEN:case LIB_GO:case LIB_PREVIOUS:case LIB_NEXT:case LIB_BACK:return 1;default:return 0;}}
 static H control(int id,const W*cls,const W*label,D flags,D ex){
     H h=CreateWindowExW(ex,cls,label,CHILD|flags,0,0,1,1,mainWin,(H)(U)id,instance,0);
     ctrl[id]=h;return h;
@@ -221,7 +221,7 @@ static void layout(void){
     place(LOOK,right-unit(narrow?48:117),y,unit(narrow?48:117),bh);
     SetWindowTextW(ctrl[LOOK],narrow?L"Aa":L"Aa  Appearance");
     EnableWindow(ctrl[LOOK],hasBook);EnableWindow(ctrl[MARKS],hasBook);
-    hide_group(LIB_LIST,LIB_HEAD);hide_group(COVER_FIRST,COVER_FIRST+COVER_COUNT-1);
+    hide_group(LIB_LIST,LIB_HEAD);hide_group(COVER_FIRST,COVER_FIRST+COVER_COUNT-1);hide_group(REMOVE_FIRST,REMOVE_FIRST+COVER_COUNT-1);
     int compact=base_units(w)<950;
     if(hasBook&&!picker&&compact&&!lookupOpen)bot+=unit(43);
     if(focusMode){top=0;bot=0;hide_group(OPEN,MARKS);visible(BRAND,0);}
@@ -231,7 +231,7 @@ static void layout(void){
     int showImage=showRead&&(current.kind==K_PDF||(layoutBook.count&&layoutBook.items[current.page].image>=0));
     visible(READER,0);visible(CANVAS,0);visible(INTRO_OPEN,0);
     if(showRead){
-        int header=focusMode?0:unit(32);place(TITLE,m,top+unit(6),imax(1,innerW-unit(245)),unit(24));place(ROTATE,innerW-unit(207),top,unit(90),unit(30));place(HIGHLIGHT,innerW-unit(111),top,unit(103),unit(30));
+        int header=focusMode?unit(44):unit(32);place(TITLE,m,top+unit(6),imax(1,innerW-unit(245)),unit(24));place(ROTATE,innerW-unit(207),top,unit(90),unit(30));place(HIGHLIGHT,innerW-unit(111),top,unit(103),unit(30));
         if(focusMode){visible(TITLE,0);visible(ROTATE,0);visible(HIGHLIGHT,0);}
         if(showImage){place(CANVAS,unit(8),top+header,innerW-unit(16),innerH-header-unit(6));scroll_bars(0);}
         else{
@@ -242,6 +242,7 @@ static void layout(void){
         }
     }else {visible(TITLE,0);visible(ROTATE,0);visible(HIGHLIGHT,0);}
     visible(INDEX_BUTTON,0);visible(FOCUS_BUTTON,0);
+    if(showRead&&focusMode)place(INDEX_BUTTON,unit(8),unit(2),unit(44),unit(40));
     if(showRead&&!focusMode){
         visible(TITLE,0);place(INDEX_BUTTON,m,top,unit(46),unit(30));
         place(FOCUS_BUTTON,m+unit(50),top,unit(80),unit(30));
@@ -271,16 +272,19 @@ static void layout(void){
         int columns=(pw<unit(630)&&available>unit(245))?2:4;
         int rows=columns==2?2:1;
         int cellH=imin(unit(225),available/rows),cellW=pw/columns;
-        for(int i=0;i<COVER_COUNT;i++)if(tiles[i].id)
-            place(COVER_FIRST+i,px+(i%columns)*cellW,py+(i/columns)*cellH,cellW,cellH);
+        for(int i=0;i<COVER_COUNT;i++)if(tiles[i].id){
+            int x=px+(i%columns)*cellW,y=py+(i/columns)*cellH;
+            place(COVER_FIRST+i,x,y,cellW,cellH-unit(36));
+            place(REMOVE_FIRST+i,x+(cellW-unit(72))/2,y+cellH-unit(36),unit(72),unit(34));
+        }
         place(LIB_BACK,px,bottom,unit(72),bh);
-        if(shelfCount){
-            place(LIB_DELETE,px+unit(79),bottom,unit(115),bh);
+        place(LIB_GO,px+unit(79),bottom,unit(112),bh);
+        {
             if(shelfCount>COVER_COUNT){
                 place(LIB_PREVIOUS,px+pw-unit(160),bottom,unit(78),bh);
                 place(LIB_NEXT,px+pw-unit(76),bottom,unit(76),bh);
             }
-        }else place(LIB_GO,px+unit(80),bottom,unit(112),bh);
+        }
     }else if(picker){
         int pw=imin(w-2*m,unit(660)),px=(w-pw)/2,py=top+unit(28);
         place(LIB_HEAD,px,py,pw,unit(38));py+=unit(48);
@@ -395,7 +399,7 @@ static void populate_list(int mode,int page){
     picker=mode;SendMessageW(ctrl[LIB_LIST],0x184,0,0);
     int n=mode==1?list_books(list_row,0):list_marks(current.id,list_row,0);
     SetWindowTextW(ctrl[LIB_HEAD],mode==1?(n?L"Your bookshelf":L"Your bookshelf is empty"):(n?L"Your bookmarks":L"No bookmarks in this book"));
-    SetWindowTextW(ctrl[LIB_GO],mode==1?(n?L"Read book":L"Open book"):L"Go to page");
+    SetWindowTextW(ctrl[LIB_GO],mode==1?L"Add book":L"Go to page");
     EnableWindow(ctrl[LIB_GO],n>0||mode==1);if(n)SendMessageW(ctrl[LIB_LIST],0x186,0,0);
     if(mode==1){shelfCount=n;shelf_page(page);}
     layout();SetFocus(n?(mode==1?ctrl[COVER_FIRST]:ctrl[LIB_LIST]):ctrl[LIB_GO]);
@@ -403,12 +407,12 @@ static void populate_list(int mode,int page){
 static void choose_list(int mode){
     if(mode==2&&!hasBook)return;
     if(picker==mode){picker=0;layout();return;}
-    flush();deleteMode=0;populate_list(mode,0);
+    flush();populate_list(mode,0);
 }
-static void activate_cover(int slot){
+static void activate_cover(int slot,int remove){
     if(picker!=1||slot<0||slot>=COVER_COUNT||!tiles[slot].id)return;
     int id=tiles[slot].id;
-    if(!deleteMode){open_id(id);return;}
+    if(!remove){open_id(id);return;}
     WideBuf prompt={0};add_text(&prompt,L"Delete “");add_text(&prompt,tiles[slot].title);
     add_text(&prompt,L"” from Book Nook?\r\n\r\nThis removes its bookshelf copy, highlights, bookmarks and reading progress. Your original file stays where it is.");
     W *question=finish_text(&prompt);if(!question)return;
@@ -427,7 +431,7 @@ static void activate_cover(int slot){
         note(L"");palette();fonts();refresh_footer();
     }
     clean_deleted_files();SetTimer(mainWin,3,1400,0);
-    deleteMode=0;populate_list(1,shelfPage);
+    populate_list(1,shelfPage);
 }
 static void list_select(void){
     int mode=picker;I pos=SendMessageW(ctrl[LIB_LIST],0x188,0,0);
@@ -675,8 +679,8 @@ static void on_create(H hwnd){
     control(CANVAS,L"BookNookCanvas",L"Book page",TABSTOP|VSCROLL|HSCROLL,0);
     control(LIB_LIST,L"LISTBOX",L"Books",TABSTOP|VSCROLL|0x1u|0x100u|0x80u,0x200u);
     originalShelf=(WndProc)SetWindowLongPtrW(ctrl[LIB_LIST],-4,(I)shelf_proc);SendMessageW(ctrl[LIB_LIST],0x1a0,0,unit(38));button(LIB_GO,L"Read book");button(LIB_BACK,L"Back");label(LIB_HEAD,L"Your bookshelf");
-    button(LIB_DELETE,L"Delete book");button(LIB_PREVIOUS,L"Previous");button(LIB_NEXT,L"Next");
-    for(int i=0;i<COVER_COUNT;i++)button(COVER_FIRST+i,L"Book");
+    button(LIB_PREVIOUS,L"Previous");button(LIB_NEXT,L"Next");
+    for(int i=0;i<COVER_COUNT;i++){button(COVER_FIRST+i,L"Book");button(REMOVE_FIRST+i,L"Delete");}
     fonts();
     for(int id=OPEN;id<=LIB_HEAD;id++)if(!ctrl[id]){MessageBoxW(hwnd,L"Windows could not create the reading controls.",L"Book Nook",0x10);PostMessageW(hwnd,0x10,0,0);return;}
     ready=1;pdf_start(hwnd);DragAcceptFiles(hwnd,1);layout();
@@ -702,7 +706,7 @@ static int keyboard(Msg*m){
     if(key==27&&picker){picker=0;layout();return 1;}
     if(picker==1){
         H focus=GetFocus();
-        for(int i=0;i<COVER_COUNT;i++)if(focus==ctrl[COVER_FIRST+i]&&key==13){activate_cover(i);return 1;}
+        for(int i=0;i<COVER_COUNT;i++)if(focus==ctrl[COVER_FIRST+i]&&key==13){activate_cover(i,0);return 1;}
         return 0;
     }
     if(picker){if(key==13&&GetFocus()==ctrl[LIB_LIST]){list_select();return 1;}return 0;}
@@ -751,7 +755,8 @@ static I main_proc(H h,D msg,U w,I l){
         case WM_COMMAND:{
             int id=LOW(w),evt=HIGH(w);if(id==LIB_LIST&&evt==2){list_select();return 0;}
             if(evt)return 0;
-            if(id>=COVER_FIRST&&id<COVER_FIRST+COVER_COUNT){activate_cover(id-COVER_FIRST);return 0;}
+            if(id>=REMOVE_FIRST&&id<REMOVE_FIRST+COVER_COUNT){activate_cover(id-REMOVE_FIRST,1);return 0;}
+            if(id>=COVER_FIRST&&id<COVER_FIRST+COVER_COUNT){activate_cover(id-COVER_FIRST,0);return 0;}
             switch(id){
                 case OPEN:case INTRO_OPEN:choose_file();break;
                 case FOCUS_BUTTON:toggle_focus();break;
@@ -796,6 +801,49 @@ static int register_class(const W*name,WndProc fn,int canvas){
     c.icon=LoadIconW(instance,RID(1));c.smallIcon=c.icon;c.cursor=LoadCursorW(0,RID(canvas?32649:32512));
     c.name=name;return RegisterClassExW(&c)!=0;
 }
+/* Windows promotes primary touchscreen taps to mouse messages. Handle the pair
+   before dispatch so the same gesture works on text, images and page margins. */
+static int reading_tap(const Msg *m){
+    static int held,zone,priorZone,book,page,focus,suppress;
+    static Point start,prior;
+    static uint64_t downAt,lastUp;
+    int down=m->msg==0x201||m->msg==0x203,up=m->msg==0x202;
+    if(!down&&!up&&m->msg!=0x200)return 0;
+    
+    if(!hasBook||picker||lookupOpen||marking||
+       (m->hwnd!=mainWin&&m->hwnd!=ctrl[READER]&&m->hwnd!=ctrl[CANVAS])){
+        if(down||up){held=0;priorZone=0;suppress=0;}return 0;
+    }
+    Point p=m->pt,origin={0};ClientToScreen(mainWin,&origin);
+    int x=p.x-origin.x,y=p.y-origin.y,width=readArea.r;
+    int region=y<readArea.t||y>readArea.b||x<0||x>=width?0:
+        y>=readArea.b-unit(64)?3:x<width/3?1:x>=width-width/3?2:0;
+    uint64_t now=GetTickCount64();
+    if(down){
+        suppress=0;held=region!=0;zone=region;start=p;downAt=now;
+        if(held&&priorZone==region&&now-lastUp<=500&&book==current.id&&page==current.page&&focus==focusMode&&
+           p.x>=prior.x-unit(30)&&p.x<=prior.x+unit(30)&&p.y>=prior.y-unit(30)&&p.y<=prior.y+unit(30)){
+            /* Defer the action until release so a second press can still become a drag. */
+            suppress=1;
+        }else priorZone=0;
+        return suppress;
+    }
+    if(held&&(p.x<start.x-unit(16)||p.x>start.x+unit(16)||p.y<start.y-unit(16)||p.y>start.y+unit(16))){
+        held=priorZone=suppress=0;return 0;
+    }
+    if(up&&suppress){
+        suppress=held=priorZone=0;
+        if(region==zone&&now-downAt<=450){
+            if(zone==3)toggle_focus();else turn_screen(zone==1?-1:1);
+        }
+        return 1;
+    }
+    if(up&&held){
+        held=0;if(region!=zone||now-downAt>450){priorZone=0;return 0;}
+        lastUp=now;prior=p;priorZone=zone;book=current.id;page=current.page;focus=focusMode;
+    }
+    return 0;
+}
 void book_nook_start(void){
     instance=GetModuleHandleW(0);LoadLibraryExW(L"msftedit.dll",0,0x800);HR init=CoInitializeEx(0,2);
     GdiInput start={1,0,0,0};if(GdiplusStartup(&gdiToken,&start,0)!=0){MessageBoxW(0,L"Windows graphics could not start.",L"Book Nook",0x10);ExitProcess(1);}
@@ -812,7 +860,7 @@ void book_nook_start(void){
     ShowWindow(window,5);UpdateWindow(window);PostMessageW(window,WM_APP+7,0,0);
     Msg messageInLoop;
     while(GetMessageW(&messageInLoop,0,0,0)>0){
-        if(keyboard(&messageInLoop))continue;
+        if(reading_tap(&messageInLoop)||keyboard(&messageInLoop))continue;
         if(messageInLoop.msg==0x100&&messageInLoop.w==9&&IsDialogMessageW(window,&messageInLoop))continue;
         TranslateMessage(&messageInLoop);DispatchMessageW(&messageInLoop);
     }
