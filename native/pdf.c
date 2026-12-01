@@ -3,6 +3,7 @@
    IPdfDocument, IPdfPage, IPdfPageRenderOptions, IStream and IClosable. */
 typedef struct Interface {void **method;} Interface;
 #define METHOD(obj,n,signature) ((signature)((Interface*)(obj))->method[n])
+static const Guid streamInterface={0x0000000c,0,0,{0xc0,0,0,0,0,0,0,0x46}};
 static const Guid asyncInfo={0x00000036,0,0,{0xc0,0,0,0,0,0,0,0x46}};
 static const Guid randomStream={0x905a0fe1,0xbc53,0x11df,{0x8c,0x49,0,0x1e,0x4f,0xc6,0x86,0xda}};
 static const Guid pdfStatics={0x433a0b5f,0xc007,0x4788,{0x90,0xf2,8,0x14,0x3d,0x92,0x25,0x99}};
@@ -85,12 +86,20 @@ static HR draw_pdf(H doc,int pageIndex,int width,PdfResult*r){
     if(!(dim[0]>0&&dim[1]>0)){hr=badFile;goto done;}
     float ratio=dim[1]/dim[0];width=clampi(width,120,2100);
     if(ratio>0&&(float)width*ratio>2800.0f)width=imax(1,(int)(2800.0f/ratio));
-    hr=CreateStreamOnHGlobal(0,1,&memory);if(hr<0)goto done;
-    hr=CreateRandomAccessStreamOverStream(memory,0,&randomStream,&random);if(hr<0)goto done;
-    hr=make_class(L"Windows.Data.Pdf.PdfPageRenderOptions",&renderOptions,&opts,0);if(hr<0)goto done;
-    hr=METHOD(opts,9,HR(*)(H,D))(opts,(D)width);if(hr<0)goto done;
-    hr=METHOD(page,7,HR(*)(H,H,H,H*))(page,random,opts,&op);if(hr<0)goto done;
-    hr=completed(op,0);if(hr<0)goto done;
+    hr=make_class(L"Windows.Storage.Streams.InMemoryRandomAccessStream",&randomStream,&random,0);
+    if(hr<0)goto done;
+    hr=make_class(L"Windows.Data.Pdf.PdfPageRenderOptions",&renderOptions,&opts,0);
+    if(hr>=0)hr=METHOD(opts,9,HR(*)(H,D))(opts,(D)width);
+    if(hr>=0)hr=METHOD(page,7,HR(*)(H,H,H,H*))(page,random,opts,&op);
+    if(hr>=0)hr=completed(op,0);
+    if(hr<0){
+        release(op);op=0;close_resource(random);random=0;
+        hr=make_class(L"Windows.Storage.Streams.InMemoryRandomAccessStream",&randomStream,&random,0);
+        if(hr>=0)hr=METHOD(page,6,HR(*)(H,H,H*))(page,random,&op);
+        if(hr>=0)hr=completed(op,0);
+    }
+    if(hr<0)goto done;
+    hr=CreateStreamOverRandomAccessStream(random,&streamInterface,&memory);if(hr<0)goto done;
     hr=METHOD(memory,5,HR(*)(H,int64_t,D,uint64_t*))(memory,0,0,0);if(hr<0)goto done;
     if(!decode_stream(memory,&r->image))hr=badFile;
 done:release(op);release(opts);release(random);release(memory);close_resource(page);return hr;

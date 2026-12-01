@@ -369,6 +369,10 @@ static void accept_pdf(PdfResult*r){
     if(r->error<0||!r->image.pixels){
         pageFailure=dupw((D)r->error==0x8007052bu||(D)r->error==0x80070056u?
             L"This PDF needs an unlocked copy before it can be read.":L"Windows could not render this PDF page.");
+        if((D)r->error!=0x8007052bu&&(D)r->error!=0x80070056u){
+            W detail[128]={0};_snwprintf(detail,127,L"Windows could not render this PDF page. Error 0x%08X.",(D)r->error);
+            free(pageFailure);pageFailure=dupw(detail);
+        }
     }else{picture=r->image;r->image.pixels=0;paint_marks();}
     free_picture(&r->image);free(r);refresh_footer();idle_status();layout();scroll_bars(1);save_position(&current);
 }

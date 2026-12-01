@@ -67,6 +67,7 @@ int StretchDIBits(H,int,int,int,int,int,int,int,int,const void*,const void*,D,D)
 int GetOpenFileNameW(OpenFile*);W **CommandLineToArgvW(const W*,int*);HR SHGetFolderPathW(H,int,H,D,W*);void DragAcceptFiles(H,int);D DragQueryFileW(H,D,W*,D);void DragFinish(H);
 H SHCreateMemStream(const B*,D);HR RoInitialize(int);void RoUninitialize(void);HR WindowsCreateString(const W*,D,H*);HR WindowsDeleteString(H);
 HR RoGetActivationFactory(H,const Guid*,H*);HR RoActivateInstance(H,H*);HR CreateRandomAccessStreamOnFile(const W*,D,const Guid*,H*);
+HR CreateStreamOverRandomAccessStream(H,const Guid*,H*);
 HR CreateRandomAccessStreamOverStream(H,int,const Guid*,H*);HR CreateStreamOnHGlobal(H,int,H*);HR CoInitializeEx(H,D);void CoUninitialize(void);
 typedef struct {D version; H callback; int suppressThread,suppressCodecs;} GdiInput;
 typedef struct {D w,h;int stride,format;H scan;U reserved;} LockedBitmap;
