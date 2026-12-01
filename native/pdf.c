@@ -84,8 +84,8 @@ static HR draw_pdf(H doc,int pageIndex,int width,PdfResult*r){
     hr=METHOD(doc,6,HR(*)(H,D,H*))(doc,(D)r->page,&page);if(hr<0)goto done;
     float dim[2]={0};hr=METHOD(page,10,HR(*)(H,float*))(page,dim);if(hr<0)goto done;
     if(!(dim[0]>0&&dim[1]>0)){hr=badFile;goto done;}
-    float ratio=dim[1]/dim[0];width=clampi(width,120,2100);
-    if(ratio>0&&(float)width*ratio>2800.0f)width=imax(1,(int)(2800.0f/ratio));
+    float ratio=dim[1]/dim[0];width=clampi(width,120,1500);
+    if(ratio>0&&(float)width*ratio>1900.0f)width=imax(1,(int)(1900.0f/ratio));
     hr=make_class(L"Windows.Storage.Streams.InMemoryRandomAccessStream",&randomStream,&random,0);
     if(hr<0)goto done;
     hr=make_class(L"Windows.Data.Pdf.PdfPageRenderOptions",&renderOptions,&opts,0);
