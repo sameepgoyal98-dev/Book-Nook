@@ -34,9 +34,9 @@ static HR completed(H operation,H*value){
     if(hr>=0)hr=value?METHOD(operation,8,HR(*)(H,H*))(operation,value):METHOD(operation,8,HR(*)(H))(operation);
     release(info);return hr;
 }
-static HR open_pdf(const W*path,H*stream,H*doc){
-    H factory=0,op=0;HR hr=CreateRandomAccessStreamOnFile(path,0,&randomStream,stream);
-    if(hr==(HR)0x80070005){
+static HR open_pdf_with_stream(const W*path,H*stream,H*doc,int buffered){
+    H factory=0,op=0;HR hr=buffered?badFile:CreateRandomAccessStreamOnFile(path,0,&randomStream,stream);
+    if(buffered){
         /* Some Windows setups deny the WinRT file broker even when Win32 can read the file. */
         Bytes bytes=read_bytes(path,384*1024*1024);
         H memory=bytes.size>0?SHCreateMemStream(bytes.bytes,(D)bytes.size):0;
@@ -49,6 +49,12 @@ static HR open_pdf(const W*path,H*stream,H*doc){
     if(hr>=0)hr=make_class(L"Windows.Data.Pdf.PdfDocument",&pdfStatics,&factory,1);
     if(hr>=0)hr=METHOD(factory,8,HR(*)(H,H,H*))(factory,*stream,&op);
     if(hr>=0)hr=completed(op,doc);release(op);release(factory);return hr;
+}
+static HR open_pdf(const W*path,H*stream,H*doc){
+    HR hr=open_pdf_with_stream(path,stream,doc,0);
+    if(hr>=0||hr==(HR)0x8007052b||hr==(HR)0x80070056)return hr;
+    release(*doc);close_resource(*stream);*doc=*stream=0;
+    return open_pdf_with_stream(path,stream,doc,1);
 }
 void free_picture(Picture*p){free(p->pixels);memset(p,0,sizeof(*p));}
 static int decode_stream(H stream,Picture*dst){
