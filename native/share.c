@@ -118,6 +118,7 @@ int share_page(H owner,const W*text,const Picture*image,const W*chat){
     if(!OpenClipboard(owner)){GlobalFree(data);return 0;}
     int ok=EmptyClipboard()&&SetClipboardData(format,data);CloseClipboard();
     if(!ok){GlobalFree(data);return 0;}
+    if(!chat)return 1;
     unsigned seq=GetClipboardSequenceNumber();
     if((I)ShellExecuteW(owner,L"open",chat&&*chat?chat:L"https://chatgpt.com/",0,0,1)<=32)return 1;
     PasteJob*j=malloc(sizeof(*j));
