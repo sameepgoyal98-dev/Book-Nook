@@ -568,6 +568,7 @@ static void paint_button(DrawItem*d){
 }
 static void paint_main(void){
     Paint ps;H dc=BeginPaint(mainWin,&ps);Rect r;GetClientRect(mainWin,&r);FillRect(dc,&r,brushBg);
+    if(picker==1){Rect shelf={0,unit(66),r.r,r.b};rectfill(dc,shelf,shelf_background());}
     Rect line={0,unit(65),r.r,unit(66)};rectfill(dc,line,edgeColor);
     if(!hasBook&&!picker){
         int center=(readArea.t+readArea.b)/2;
@@ -771,6 +772,7 @@ static I main_proc(H h,D msg,U w,I l){
         case 0x0133:case 0x0134:case 0x0138:{
             H dc=(H)w,c=(H)l;int reading=c==ctrl[READER],editing=c==ctrl[PGEDIT]||c==ctrl[LIB_LIST];
             D back=reading?paper:editing?panel:bg;SetBkColor(dc,back);
+            if(picker==1&&c==ctrl[LIB_HEAD]){SetBkMode(dc,1);SetTextColor(dc,current.theme==2?rgb(250,231,211):rgb(54,40,36));return (I)GetStockObject(5);}
             SetTextColor(dc,c==ctrl[FOOT]||c==ctrl[TITLE]?muted:ink);
             return (I)(reading?brushPaper:editing?brushPanel:brushBg);
         }

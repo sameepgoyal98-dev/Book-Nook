@@ -80,13 +80,16 @@ static void shelf_page(int page){
     EnableWindow(ctrl[LIB_NEXT],(shelfPage+1)*COVER_COUNT<shelfCount);
     next_cover();
 }
+static D shelf_background(void){
+    return hasBook&&current.theme==2?rgb(52,42,39):rgb(231,216,196);
+}
 static void paint_cover(DrawItem *d){
     CoverTile *tile=&tiles[d->ctlId-COVER_FIRST];Rect r=d->rc;
-    rectfill(d->dc,r,bg);
+    rectfill(d->dc,r,shelf_background());
     int w=imin(r.r-unit(12),(r.b-unit(12))*7/10),h=imax(1,w*10/7);
     Rect book={(r.r-w)/2,r.b-unit(8)-h,(r.r+w)/2,r.b-unit(8)};
     Rect board={0,book.b,r.r,book.b+unit(5)};
-    rectfill(d->dc,board,rgb(135,99,71));board.t=board.b;board.b+=unit(2);rectfill(d->dc,board,rgb(99,76,59));
+    rectfill(d->dc,board,rgb(167,104,84));board.t=board.b;board.b+=unit(2);rectfill(d->dc,board,rgb(116,65,51));
     if(!tile->id)return;
     static const D cloth[]={rgb(48,90,80),rgb(102,65,78),rgb(57,79,109),rgb(133,81,52),rgb(87,85,54)};
     rectfill(d->dc,book,cloth[(unsigned)tile->id%countof(cloth)]);
