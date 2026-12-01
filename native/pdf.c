@@ -36,6 +36,16 @@ static HR completed(H operation,H*value){
 }
 static HR open_pdf(const W*path,H*stream,H*doc){
     H factory=0,op=0;HR hr=CreateRandomAccessStreamOnFile(path,0,&randomStream,stream);
+    if(hr==(HR)0x80070005){
+        /* Some Windows setups deny the WinRT file broker even when Win32 can read the file. */
+        Bytes bytes=read_bytes(path,384*1024*1024);
+        H memory=bytes.size>0?SHCreateMemStream(bytes.bytes,(D)bytes.size):0;
+        free(bytes.bytes);
+        if(memory){
+            hr=CreateRandomAccessStreamOverStream(memory,0,&randomStream,stream);
+            release(memory);
+        }
+    }
     if(hr>=0)hr=make_class(L"Windows.Data.Pdf.PdfDocument",&pdfStatics,&factory,1);
     if(hr>=0)hr=METHOD(factory,8,HR(*)(H,H,H*))(factory,*stream,&op);
     if(hr>=0)hr=completed(op,doc);release(op);release(factory);return hr;
