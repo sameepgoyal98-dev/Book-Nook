@@ -835,19 +835,20 @@ static int reading_tap(const Msg *m){
     int down=m->msg==0x201||m->msg==0x203,up=m->msg==0x202;
     if(!down&&!up&&m->msg!=0x200)return 0;
     
-    if(!hasBook||picker||lookupOpen||marking||
-       (m->hwnd!=mainWin&&m->hwnd!=ctrl[READER]&&m->hwnd!=ctrl[CANVAS])){
+    if(!hasBook||picker||lookupOpen||
+       (m->hwnd!=mainWin&&m->hwnd!=ctrl[READER]&&m->hwnd!=ctrl[CANVAS]&&m->hwnd!=ctrl[FOCUS_ESCAPE]&&m->hwnd!=ctrl[FOCUS_PROGRESS])){
         if(down||up){held=0;priorZone=0;suppress=0;}return 0;
     }
     Point p=m->point,origin={0};ClientToScreen(mainWin,&origin);
     int x=p.x-origin.x,y=p.y-origin.y,width=readArea.r;
     int region=y<readArea.t||y>readArea.b+(focusMode?unit(32):0)||x<0||x>=width?0:
         y>=readArea.b-unit(64)?3:x<width/3?1:x>=width-width/3?2:4;
+    if(marking&&region!=3){held=priorZone=suppress=0;return 0;}
     uint64_t now=GetTickCount64();
     if(down){
         suppress=0;held=region!=0;zone=region;start=p;downAt=now;
-        if(held&&region!=4&&priorZone==region&&now-lastUp<=500&&book==current.id&&page==current.page&&focus==focusMode&&
-           p.x>=prior.x-unit(30)&&p.x<=prior.x+unit(30)&&p.y>=prior.y-unit(30)&&p.y<=prior.y+unit(30)){
+        if(held&&region!=4&&priorZone==region&&now-lastUp<=650&&book==current.id&&page==current.page&&focus==focusMode&&
+           (region==3||(p.x>=prior.x-unit(30)&&p.x<=prior.x+unit(30)&&p.y>=prior.y-unit(30)&&p.y<=prior.y+unit(30)))){
             /* Defer the action until release so a second press can still become a drag. */
             suppress=1;
         }else priorZone=0;
