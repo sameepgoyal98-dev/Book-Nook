@@ -710,7 +710,7 @@ static int keyboard(Msg*m){
     if(m->msg!=0x100)return 0;int key=(int)m->w,controlKey=GetKeyState(0x11)<0,shift=GetKeyState(0x10)<0;
     if(focusMode&&key==27){toggle_focus();return 1;}
     if(controlKey&&key=='C'&&GetFocus()!=ctrl[WORD]&&GetFocus()!=ctrl[PGEDIT]&&hasBook&&!picker){copy_reading_page();return 1;}
-    if(focusMode&&controlKey&&key!=\'C\'&&key!=\'A\'&&key!=0xbb&&key!=0xbd&&key!=0x6b&&key!=0x6d)return 1;
+    if(focusMode&&controlKey&&key!='C'&&key!='A'&&key!=0xbb&&key!=0xbd&&key!=0x6b&&key!=0x6d)return 1;
     if(lookupOpen&&GetFocus()==ctrl[WORD]){
         if(key==13){search_word();return 1;}if(key==27){lookupOpen=0;layout();return 1;}return 0;
     }
