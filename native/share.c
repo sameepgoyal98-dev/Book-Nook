@@ -59,7 +59,7 @@ W *chat_link(const W*url){
     WideBuf b={0};add_chars(&b,url,(int)(end-url));return finish_text(&b);
 }
 static int document_matches(H node,int key,const W*target){
-    if(!target||!*target||!wcscmp(target,L"https://chatgpt.com/"))return string_matches(node,key,L"https://chatgpt.com",1);
+    if(!target||!*target||!_wcsicmp(target,L"https://chatgpt.com/"))return string_matches(node,key,L"https://chatgpt.com",1);
     Variant v={0};prop(node,key,&v);int same=0;
     if(v.type==8&&v.value.str){
         W*actual=chat_link(v.value.str);
