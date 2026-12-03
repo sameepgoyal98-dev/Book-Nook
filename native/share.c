@@ -59,7 +59,7 @@ W *chat_link(const W*url){
     WideBuf b={0};add_chars(&b,url,(int)(end-url));return finish_text(&b);
 }
 static int document_matches(H node,int key,const W*target){
-    if(!target||!*target)return string_matches(node,key,L"https://chatgpt.com",1);
+    if(!target||!*target||!wcscmp(target,L"https://chatgpt.com/"))return string_matches(node,key,L"https://chatgpt.com",1);
     Variant v={0};prop(node,key,&v);int same=0;
     if(v.type==8&&v.value.str){
         W*actual=chat_link(v.value.str);
@@ -67,9 +67,8 @@ static int document_matches(H node,int key,const W*target){
     }
     VariantClear(&v);return same;
 }
-static int verified_editor(H automation,H walker,H *focused,const W*target){
-    if(FN(automation,8,HR(*)(H,H*))(automation,focused)<0||!*focused)return 0;
-    H edit=*focused;
+static int verified_editor(H walker,H edit,const W*target){
+    if(!edit)return 0;
     if(!(string_matches(edit,30011,L"prompt-textarea",0)||
         (number(edit,30003)==50004&&(string_matches(edit,30005,L"Ask anything",0)||string_matches(edit,30005,L"Message ChatGPT",0)))))return 0;
     H node=edit;
@@ -94,11 +93,29 @@ static D paste_worker(H arg){
     const Guid cls={0xff48dba4,0x60ef,0x4201,{0xaa,0x87,0x54,0x10,0x3e,0xef,0x59,0x4e}};
     const Guid iid={0x30cbe57d,0xd9d0,0x452a,{0xab,0x13,0x7a,0xc5,0xac,0x48,0x25,0xee}};
     if(CoInitializeEx(0,0)<0){free(job.target);return 0;}
-    H uia=0,walker=0;
-    if(CoCreateInstance(&cls,0,1,&iid,&uia)>=0)FN(uia,16,HR(*)(H,H*))(uia,&walker);
+    H uia=0,walker=0,composer=0;
+    if(CoCreateInstance(&cls,0,1,&iid,&uia)>=0){
+        FN(uia,16,HR(*)(H,H*))(uia,&walker);
+        Variant id={0};id.type=8;id.value.str=SysAllocString(L"prompt-textarea");
+        if(id.value.str)FN(uia,23,HR(*)(H,int,Variant,H*))(uia,30011,id,&composer);
+        VariantClear(&id);
+    }
     while(walker&&GetTickCount64()<job.deadline&&GetClipboardSequenceNumber()==job.clipboard&&__atomic_load_n(&generation,__ATOMIC_SEQ_CST)==job.gen){
         Sleep(250);H front=GetForegroundWindow();if(!front||front==job.reader)continue;
-        H edit=0;int safe=verified_editor(uia,walker,&edit,job.target);
+        H edit=0;
+        FN(uia,8,HR(*)(H,H*))(uia,&edit);
+        int safe=verified_editor(walker,edit,job.target);
+        if(!safe&&composer){
+            drop(edit);edit=0;
+            H browser=0;
+            if(FN(uia,6,HR(*)(H,H,H*))(uia,front,&browser)>=0&&browser)
+                FN(browser,5,HR(*)(H,int,H,H*))(browser,4,composer,&edit);
+            drop(browser);
+            safe=verified_editor(walker,edit,job.target);
+            if(safe&&GetForegroundWindow()==front&&GetClipboardSequenceNumber()==job.clipboard&&
+                __atomic_load_n(&generation,__ATOMIC_SEQ_CST)==job.gen)
+                safe=FN(edit,3,HR(*)(H))(edit)>=0;
+        }
         if(safe){
             H again=0;int same=0;
             if(FN(uia,8,HR(*)(H,H*))(uia,&again)>=0&&again)FN(uia,3,HR(*)(H,H,H,int*))(uia,edit,again,&same);drop(again);
@@ -109,7 +126,7 @@ static D paste_worker(H arg){
             }
         }drop(edit);
     }
-    drop(walker);drop(uia);free(job.target);CoUninitialize();return 0;
+    drop(composer);drop(walker);drop(uia);free(job.target);CoUninitialize();return 0;
 }
 int share_page(H owner,const W*text,const Picture*image,const W*chat){
     cancel_paste();

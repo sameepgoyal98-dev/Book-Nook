@@ -52,7 +52,7 @@ D GetFullPathNameW(const W*,D,W*,W**);W *GetCommandLineW(void);H LocalFree(H);H 
 H CreateEventW(H,int,int,const W*);int SetEvent(H);D WaitForSingleObject(H,D);void Sleep(D);uint64_t GetTickCount64(void);
 H CreateThread(H,size_t,D(*)(H),H,D,D*);H InterlockedExchangePointer(H volatile*,H);H CreateMutexW(H,int,const W*);
 unsigned short RegisterClassExW(const WClass*);H CreateWindowExW(D,const W*,const W*,D,int,int,int,int,H,H,H,H);I DefWindowProcW(H,D,U,I);
-int GetMessageW(Msg*,H,D,D);int TranslateMessage(const Msg*);I DispatchMessageW(const Msg*);void PostQuitMessage(int);I SendMessageW(H,D,U,I);int PostMessageW(H,D,U,I);
+I GetMessageExtraInfo(void);int GetMessageW(Msg*,H,D,D);int TranslateMessage(const Msg*);I DispatchMessageW(const Msg*);void PostQuitMessage(int);I SendMessageW(H,D,U,I);int PostMessageW(H,D,U,I);
 int ShowWindow(H,int);int UpdateWindow(H);int MoveWindow(H,int,int,int,int,int);int GetClientRect(H,Rect*);int GetWindowRect(H,Rect*);int SetWindowPos(H,H,int,int,int,int,D);int InvalidateRect(H,const Rect*,int);
 int SetWindowTextW(H,const W*);int GetWindowTextW(H,W*,int);int GetWindowTextLengthW(H);int EnableWindow(H,int);H GetFocus(void);H SetFocus(H);short GetKeyState(int);int IsChild(H,H);
 H LoadCursorW(H,const W*);H LoadIconW(H,const W*);H BeginPaint(H,Paint*);int EndPaint(H,const Paint*);int FillRect(H,const Rect*,H);int DrawTextW(H,const W*,int,Rect*,D);
@@ -88,5 +88,5 @@ size_t GlobalSize(H);
 D GetClipboardSequenceNumber(void);
 H GetForegroundWindow(void);
 HR CoCreateInstance(const Guid*,H,D,const Guid*,H*);
-HR VariantClear(void*);
+HR VariantClear(void*);W *SysAllocString(const W*);
 D SendInput(D,const void*,int);

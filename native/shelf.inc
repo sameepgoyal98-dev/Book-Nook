@@ -1,5 +1,5 @@
-/* The four shelf controls retain native button focus, keyboard and screen-reader support. */
-enum { COVER_FIRST=150, COVER_COUNT=4, REMOVE_FIRST=164, COVER_DONE=WM_APP+22 };
+/* Shelf cover controls retain native button focus, keyboard and screen-reader support. */
+enum { COVER_FIRST=180, COVER_COUNT=14, REMOVE_FIRST=200, COVER_DONE=WM_APP+22 };
 typedef struct {int id,attempted; W *title; Picture image;} CoverTile;
 typedef struct {int id,kind; W *path; Picture image;} CoverJob;
 static CoverTile tiles[COVER_COUNT];
@@ -86,7 +86,7 @@ static D shelf_background(void){
 static void paint_cover(DrawItem *d){
     CoverTile *tile=&tiles[d->ctlId-COVER_FIRST];Rect r=d->rc;
     rectfill(d->dc,r,shelf_background());
-    int w=imin(r.r-unit(12),(r.b-unit(12))*7/10),h=imax(1,w*10/7);
+    int w=imax(1,imin(r.r-unit(8),(r.b-unit(8))*7/10)),h=imax(1,w*10/7);
     Rect book={(r.r-w)/2,r.b-unit(8)-h,(r.r+w)/2,r.b-unit(8)};
     Rect board={0,book.b,r.r,book.b+unit(5)};
     rectfill(d->dc,board,rgb(167,104,84));board.t=board.b;board.b+=unit(2);rectfill(d->dc,board,rgb(116,65,51));

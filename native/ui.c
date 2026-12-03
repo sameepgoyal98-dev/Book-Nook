@@ -224,7 +224,7 @@ static void layout(void){
     EnableWindow(ctrl[LOOK],hasBook);EnableWindow(ctrl[MARKS],hasBook);
     hide_group(LIB_LIST,LIB_HEAD);hide_group(COVER_FIRST,COVER_FIRST+COVER_COUNT-1);hide_group(REMOVE_FIRST,REMOVE_FIRST+COVER_COUNT-1);
     int compact=base_units(w)<950;
-    if(hasBook&&!picker&&compact&&!lookupOpen)bot+=unit(43);
+    if(hasBook&&!picker&&compact)bot+=unit(43);
     if(focusMode){top=0;bot=unit(32);hide_group(OPEN,MARKS);visible(BRAND,0);}
     readArea=(Rect){0,top,w,h-bot};
     int innerW=readArea.r,innerH=readArea.b-top;
@@ -234,7 +234,7 @@ static void layout(void){
     if(showRead){
         int header=focusMode?unit(44):unit(32);place(TITLE,m,top+unit(6),imax(1,innerW-unit(245)),unit(24));place(ROTATE,innerW-unit(207),top,unit(90),unit(30));place(HIGHLIGHT,innerW-unit(111),top,unit(103),unit(30));
         if(focusMode){visible(TITLE,0);visible(ROTATE,0);visible(HIGHLIGHT,0);}
-        if(showImage){place(CANVAS,unit(8),top+header,innerW-unit(16),innerH-header-unit(6));scroll_bars(0);}
+        if(showImage){place(CANVAS,unit(28),top+header,innerW-unit(56),innerH-header-unit(6));scroll_bars(0);}
         else{
             int wide=imin(innerW-unit(28),unit(turned?1000:590)),left=(innerW-wide)/2;
             place(READER,left,top+header,wide,innerH-header-unit(8));Rect rr;GetClientRect(ctrl[READER],&rr);
@@ -282,13 +282,14 @@ static void layout(void){
         int pw=imin(w-2*m,unit(920)),px=(w-pw)/2,py=top+unit(9);
         place(LIB_HEAD,px,py,pw,unit(34));py+=unit(40);
         int bottom=h-unit(65),available=imax(unit(48),bottom-py-unit(6));
-        int columns=(pw<unit(630)&&available>unit(245))?2:4;
-        int rows=columns==2?2:1;
+        int columns=pw>=unit(580)||available<unit(320)?7:5;
+        int rows=(COVER_COUNT+columns-1)/columns;
         int cellH=imin(unit(225),available/rows),cellW=pw/columns;
+        int deleteH=imin(unit(30),cellH/3),deleteW=imin(unit(72),cellW);
         for(int i=0;i<COVER_COUNT;i++)if(tiles[i].id){
             int x=px+(i%columns)*cellW,y=py+(i/columns)*cellH;
-            place(COVER_FIRST+i,x,y,cellW,cellH-unit(36));
-            place(REMOVE_FIRST+i,x+(cellW-unit(72))/2,y+cellH-unit(36),unit(72),unit(34));
+            place(COVER_FIRST+i,x,y,cellW,cellH-deleteH);
+            place(REMOVE_FIRST+i,x+(cellW-deleteW)/2,y+cellH-deleteH,deleteW,deleteH);
         }
         place(LIB_BACK,px,bottom,unit(72),bh);
         place(LIB_GO,px+unit(79),bottom,unit(112),bh);
@@ -632,6 +633,14 @@ static I canvas_proc(H h,D msg,U w,I l){
 }
 static I edit_reader_proc(H h,D msg,U w,I l){
     if(msg==0x020a&&hasBook&&GetKeyState(0x11)>=0){turn_screen((short)HIGH(w)>0?-1:1);return 0;}
+    if(msg==0x007b){
+        H menu=CreatePopupMenu();if(!menu)return 0;
+        AppendMenuW(menu,0,1,L"Copy");AppendMenuW(menu,0,2,L"Google meaning");
+        Point p={(short)LOW(l),(short)HIGH(l)};if(l==-1)GetCursorPos(&p);
+        int action=TrackPopupMenu(menu,0x102,p.x,p.y,0,mainWin,0);DestroyMenu(menu);
+        if(action)SendMessageW(mainWin,WM_COMMAND,action==1?COPY_BUTTON:DEFINE,0);
+        return 0;
+    }
     I result=CallWindowProcW(oldReader,h,msg,w,l);
     if(msg==0x0202&&marking){D a=0,b=0;SendMessageW(h,0xb0,(U)&a,(I)&b);if(a<b&&annotation(current.id,current.page,0,a+sliceStart,b+sliceStart,0,0)){text_mark(a+sliceStart,b+sliceStart,0,0,0);SendMessageW(h,0xb1,b,b);}}
     if(msg==0x020a||msg==0x0115||msg==0x0101){if(hasBook&&!moving)SetTimer(mainWin,2,400,0);}
@@ -647,11 +656,12 @@ static void link_chat(int shareAfter){
 }
 static void copy_reading_page(void){
     if(!hasBook||loading)return;
-    if(picture.pixels){share_page(mainWin,0,&picture,0);return;}
+    if(picture.pixels){note(share_page(mainWin,0,&picture,0)?L"Page image copied":L"Could not copy page");return;}
     D a=0,b=0;H reader=ctrl[READER];SendMessageW(reader,0xb0,(U)&a,(I)&b);
     if(a==b)SendMessageW(reader,0xb1,0,-1);
     SendMessageW(reader,0x301,0,0);
     if(a==b)SendMessageW(reader,0xb1,a,b);
+    note(a==b?L"Page copied":L"Selection copied");
 }
 static void discuss_page(void){
     if(!hasBook||loading)return;
@@ -679,7 +689,7 @@ static void define_word(void){
     }
     if(*selected&&google_meaning(mainWin,selected))return;
     SendMessageW(ctrl[WORD],0xc5,100,0);SendMessageW(ctrl[WORD],0x1501,1,(I)L"Type or paste a word");SetWindowTextW(ctrl[SEARCHWORD],L"Search");W*copied=clipboard_word(mainWin);
-    SetWindowTextW(ctrl[WORD],copied?copied:L"");free(copied);lookupOpen=1;layout();
+    SetWindowTextW(ctrl[WORD],*selected?selected:copied?copied:L"");free(copied);lookupOpen=1;layout();
     SetFocus(ctrl[WORD]);SendMessageW(ctrl[WORD],0xb1,0,-1);
 }
 static void search_word(void){
@@ -692,7 +702,7 @@ static void search_word(void){
     }
     W*word=edit_string(ctrl[WORD]);int ok=google_meaning(mainWin,word);free(word);
     if(ok){lookupOpen=0;layout();}
-    else MessageBoxW(mainWin,L"Enter a word or short phrase to look up in Google.",L"Word meaning",0x40);
+    else MessageBoxW(mainWin,L"Enter a word or short phrase. If Google still does not open, check your default browser in Windows Settings.",L"Word meaning",0x40);
 }
 static void on_create(H hwnd){
     mainWin=hwnd;D queried=GetDpiForWindow(hwnd);if(queried)dpi=(int)queried;palette();
@@ -838,6 +848,7 @@ static int reading_tap(const Msg *m){
     static uint64_t downAt,lastUp;
     int down=m->msg==0x201||m->msg==0x203,up=m->msg==0x202;
     if(!down&&!up&&m->msg!=0x200)return 0;
+    if(((U)GetMessageExtraInfo()&0xffffff80u)!=0xff515780u){held=priorZone=suppress=0;return 0;}
     
     if(!hasBook||picker||lookupOpen||
        (m->hwnd!=mainWin&&m->hwnd!=ctrl[READER]&&m->hwnd!=ctrl[CANVAS]&&m->hwnd!=ctrl[FOCUS_ESCAPE]&&m->hwnd!=ctrl[FOCUS_PROGRESS])){
@@ -846,7 +857,8 @@ static int reading_tap(const Msg *m){
     Point p=m->point,origin={0};ClientToScreen(mainWin,&origin);
     int x=p.x-origin.x,y=p.y-origin.y,width=readArea.r;
     int region=y<readArea.t||y>readArea.b+(focusMode?unit(32):0)||x<0||x>=width?0:
-        y>=readArea.b-unit(64)?3:x<width/3?1:x>=width-width/3?2:4;
+        focusMode&&y>=readArea.b?3:x<unit(24)?1:x>=width-unit(24)?2:4;
+    if(m->hwnd==ctrl[READER])region=4;
     if(marking&&region!=3){held=priorZone=suppress=0;return 0;}
     uint64_t now=GetTickCount64();
     if(down){
