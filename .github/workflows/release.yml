@@ -24,7 +24,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: reader
-          path: build/BookNook.exe
+          path: |
+            build/BookNook.exe
+            build/BookNook.ico
   publish:
     needs: reader
     runs-on: windows-latest
@@ -44,6 +46,6 @@ jobs:
           $repo = $env:GITHUB_REPOSITORY
           "class BuildInfo { public const string Version = `"$version`"; public const string Repo = `"$repo`"; }" | Set-Content BuildInfo.cs
           Move-Item payload/BookNook.exe BookNookReader.exe
-          & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:winexe /out:BookNook.exe /reference:System.Web.Extensions.dll /reference:System.Windows.Forms.dll /resource:BookNookReader.exe,reader Launcher.cs BuildInfo.cs
+          & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:winexe /win32icon:payload/BookNook.ico /out:BookNook.exe /reference:System.Web.Extensions.dll /reference:System.Windows.Forms.dll /resource:BookNookReader.exe,reader Launcher.cs BuildInfo.cs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           gh release create "v$version" BookNook.exe BookNookReader.exe --target $env:GITHUB_SHA --title "Book Nook $version" --notes "Download BookNook.exe once. New reader versions are downloaded while you read and open on the following launch."

@@ -123,6 +123,7 @@ def resources():
     d.polygon([(40,69),(75,63),(105,67),(128,81),(128,193),(105,180),(72,174),(40,179)],fill="#fff4de")
     d.polygon([(134,81),(154,69),(186,63),(215,68),(215,178),(186,174),(155,181),(134,193)],fill="#e0c59b")
     d.polygon([(173,66),(187,64),(187,112),(180,106),(173,115)],fill="#bc7149")
+    image.save(out/"BookNook.ico", sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])
     files={}; group=struct.pack("<HHH",0,1,4)
     for i,size in enumerate([16,32,48,256],1):
         small=image.resize((size,size),Image.Resampling.LANCZOS); b=BytesIO();small.save(b,"PNG");data=b.getvalue()
