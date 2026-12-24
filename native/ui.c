@@ -12,7 +12,6 @@ enum {LOOK_SMALL=1001, LOOK_BIG, LOOK_RESET, LOOK_LIGHT, LOOK_PAPER, LOOK_NIGHT,
 #define MULTILINE 0x0004u
 #define READONLY_STYLE 0x0800u
 #define VSCROLL 0x00200000u
-#define HSCROLL 0x00100000u
 #define MSG_FONT 0x0030
 #define WM_COMMAND 0x0111
 #define EMPTY_GRAY rgb(91,105,97)
@@ -168,9 +167,6 @@ static void scroll_bars(int restore){
         if(restore)scrollY=(int)((int64_t)imax(0,scaledHeight-h)*clampi(current.scroll,0,10000)/10000);
         scrollY=clampi(scrollY,0,imax(0,scaledHeight-h));scrollX=clampi(scrollX,0,imax(0,scaledWidth-w));
     }
-    /* Keep scrollbar gutters stable when fitting the entire page. */
-    ScrollInfo si={sizeof(si),1|2|4|8,0,imax(0,scaledWidth-1),(D)w,scrollX,0};SetScrollInfo(view,0,&si,1);
-    si.max=imax(0,scaledHeight-1);si.page=(D)h;si.pos=scrollY;SetScrollInfo(view,1,&si,1);
     padX=imax(0,(w-scaledWidth)/2)-scrollX;padY=imax(0,(h-scaledHeight)/2)-scrollY;
     bookPage=(Rect){padX,padY,padX+scaledWidth,padY+scaledHeight};
     InvalidateRect(view,0,0);
@@ -627,12 +623,7 @@ static I canvas_proc(H h,D msg,U w,I l){
             if((dir<0&&scrollY>0)||(dir>0&&scrollY<maxY))scroll_view(1,-wheel*unit(54)/120);
             else if(!loading&&wheel)turn_screen(dir);return 0;
         }
-        case 0x0114:case 0x0115:{
-            int b=msg==0x115;ScrollInfo info={sizeof(info),0x17,0,0,0,0,0};GetScrollInfo(h,b,&info);int delta=0;
-            switch(LOW(w)){case 0:delta=-unit(30);break;case 1:delta=unit(30);break;case 2:delta=-(int)info.page;break;case 3:delta=(int)info.page;break;
-                case 4:case 5:delta=info.track-info.pos;break;case 6:delta=-info.pos;break;case 7:delta=info.max-info.pos;break;default:return 0;}
-            scroll_view(b,delta);return 0;
-        }
+        case 0x020e:scroll_view(0,(short)HIGH(w)*unit(54)/120);return 0;
     }
     return DefWindowProcW(h,msg,w,l);
 }
@@ -705,7 +696,7 @@ static void on_create(H hwnd){
     button(COPY_BUTTON,L"Copy");label(FOCUS_PROGRESS,L"");button(INDEX_BUTTON,L"☰");button(FOCUS_BUTTON,L"Focus");button(PREV,L"←");button(NEXT,L"→");button(GOTO,L"Go");input(PGEDIT,0,0);
     label(FOOT,L"");label(BRAND,L"Book Nook");label(TITLE,L"");button(INTRO_OPEN,L"Choose a book");
     input(READER,1,1);oldReader=(WndProc)SetWindowLongPtrW(ctrl[READER],-4,(I)edit_reader_proc);
-    control(CANVAS,L"BookNookCanvas",L"Book page",TABSTOP|VSCROLL|HSCROLL,0);
+    control(CANVAS,L"BookNookCanvas",L"Book page",TABSTOP,0);
     control(LIB_LIST,L"LISTBOX",L"Books",TABSTOP|VSCROLL|0x1u|0x100u|0x80u,0x200u);
     originalShelf=(WndProc)SetWindowLongPtrW(ctrl[LIB_LIST],-4,(I)shelf_proc);SendMessageW(ctrl[LIB_LIST],0x1a0,0,unit(38));button(LIB_GO,L"Read book");button(LIB_BACK,L"Back");label(LIB_HEAD,L"Your bookshelf");
     button(LIB_PREVIOUS,L"Previous");button(LIB_NEXT,L"Next");
