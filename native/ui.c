@@ -22,7 +22,7 @@ static Book layoutBook;
 static Picture picture;
 static D *tinted;
 static Rect readArea,bookPage;
-enum {INDEX_BUTTON=160, FOCUS_BUTTON, COPY_BUTTON, FOCUS_PROGRESS=168, FOCUS_ESCAPE};
+enum {INDEX_BUTTON=160, FOCUS_BUTTON, COPY_BUTTON, FOCUS_PROGRESS=168};
 static int showProgress;
 static int focusMode, sliceStart, sliceEnd, sectionLength, previousSlice;
 static Rect windowBeforeFocus;
@@ -242,7 +242,7 @@ static void layout(void){
             SendMessageW(ctrl[READER],0x00b3,0,(I)&rr);fit_text();refresh_footer();
         }
     }else {visible(TITLE,0);visible(ROTATE,0);visible(HIGHLIGHT,0);}
-    visible(INDEX_BUTTON,0);visible(FOCUS_BUTTON,0);visible(COPY_BUTTON,0);visible(FOCUS_PROGRESS,0);visible(FOCUS_ESCAPE,0);
+    visible(INDEX_BUTTON,0);visible(FOCUS_BUTTON,0);visible(COPY_BUTTON,0);visible(FOCUS_PROGRESS,0);
     if(showRead&&focusMode){
         place(INDEX_BUTTON,unit(8),unit(2),unit(44),unit(40));
         place(LOOK,innerW-unit(55),unit(2),unit(46),unit(39));SetWindowTextW(ctrl[LOOK],L"Aa");
@@ -252,7 +252,6 @@ static void layout(void){
             chapter=layoutBook.items[current.page].title;
         SetWindowTextW(ctrl[TITLE],chapter&&*chapter?chapter:L"");
         place(TITLE,unit(60),unit(12),imax(1,innerW-unit(190)),unit(26));
-        place(FOCUS_ESCAPE,unit(10),h-unit(30),unit(195),unit(25));
     }
     if(showRead&&!focusMode){
         visible(TITLE,0);place(INDEX_BUTTON,m,top,unit(46),unit(30));
@@ -273,8 +272,9 @@ static void layout(void){
         place(CANCELWORD,left+wid-unit(69),row,unit(69),bh);
     }else if(showRead&&!focusMode){
         int row=compact?h-unit(43):ny;
-        int left=compact?(w-unit(297))/2:w-m-unit(297);
-        place(DISCUSS,left,row,unit(155),bh);place(DEFINE,left+unit(162),row,unit(135),bh);
+        int right=w-m;
+        place(DEFINE,right-unit(88),row,unit(88),bh);
+        place(DISCUSS,right-unit(250),row,unit(155),bh);
         EnableWindow(ctrl[DISCUSS],!loading&&(picture.pixels||(current.kind!=K_PDF&&layoutBook.count&&layoutBook.items[current.page].image<0)));
     }
     if(!hasBook&&!picker)place(INTRO_OPEN,(w-unit(152))/2,top+innerH/2+unit(47),unit(152),unit(42));
@@ -635,10 +635,10 @@ static I edit_reader_proc(H h,D msg,U w,I l){
     if(msg==0x020a&&hasBook&&GetKeyState(0x11)>=0){turn_screen((short)HIGH(w)>0?-1:1);return 0;}
     if(msg==0x007b){
         H menu=CreatePopupMenu();if(!menu)return 0;
-        AppendMenuW(menu,0,1,L"Copy");AppendMenuW(menu,0,2,L"Google meaning");
+        AppendMenuW(menu,0,1,L"Copy");
         Point p={(short)LOW(l),(short)HIGH(l)};if(l==-1)GetCursorPos(&p);
         int action=TrackPopupMenu(menu,0x102,p.x,p.y,0,mainWin,0);DestroyMenu(menu);
-        if(action)SendMessageW(mainWin,WM_COMMAND,action==1?COPY_BUTTON:DEFINE,0);
+        if(action==1)SendMessageW(mainWin,WM_COMMAND,COPY_BUTTON,0);
         return 0;
     }
     I result=CallWindowProcW(oldReader,h,msg,w,l);
@@ -650,7 +650,7 @@ static I shelf_proc(H,D,U,I);
 static WndProc originalShelf;
 static void link_chat(int shareAfter){
     W*saved=reading_chat();shareAfterLink=shareAfter;lookupOpen=2;cancel_paste();
-    SendMessageW(ctrl[WORD],0xc5,1024,0);SendMessageW(ctrl[WORD],0x1501,1,(I)L"Paste the chat URL from your browser address bar");
+    SendMessageW(ctrl[WORD],0xc5,1024,0);SendMessageW(ctrl[WORD],0x1501,1,(I)L"Paste your ChatGPT project or conversation link");
     SetWindowTextW(ctrl[WORD],saved?saved:L"");free(saved);SetWindowTextW(ctrl[SEARCHWORD],L"Save link");
     layout();SetFocus(ctrl[WORD]);SendMessageW(ctrl[WORD],0xb1,0,-1);
 }
@@ -668,48 +668,30 @@ static void discuss_page(void){
     W *shown=0;const W*text=0;
     if(current.kind!=K_PDF&&layoutBook.count&&layoutBook.items[current.page].image<0)text=shown=edit_string(ctrl[READER]);
     W*stored=reading_chat();W*target=chat_link(stored);free(stored);
-    if(!target){
-        int pick=MessageBoxW(mainWin,L"Use the same private ChatGPT conversation for every book? Choose Yes to paste the address of a chat inside your reading Project. Choose No to open ChatGPT for this page only.",L"Discuss your reading",0x23);
-        if(pick==6){free(shown);link_chat(1);return;}if(pick!=7){free(shown);return;}
-    }
-    int result=share_page(mainWin,text,picture.pixels?&picture:0,target?target:L"https://chatgpt.com/");free(shown);free(target);
+    if(!target){free(shown);link_chat(1);return;}
+    int result=share_page(mainWin,text,picture.pixels?&picture:0,target);free(shown);free(target);
     if(result==2)note(L"Page copied · Ctrl+V if needed");
     else MessageBoxW(mainWin,result?L"Page copied. Open ChatGPT and press Ctrl+V in the message box.":L"The page could not be copied. Try again once the page is visible.",L"Discuss page",0x40);
 }
-static void define_word(void){
-    if(!hasBook)return;
-    cancel_paste();W selected[104]={0};
-    if(current.kind!=K_PDF&&layoutBook.count&&layoutBook.items[current.page].image<0){
-        D start=0,end=0;SendMessageW(ctrl[READER],0xb0,(U)&start,(I)&end);
-        if(end>start&&end-start<=100){
-            W*selection=calloc((size_t)(end-start)*2+2,sizeof(W));
-            if(selection){SendMessageW(ctrl[READER],0x43e,0,(I)selection);
-                if(wcslen(selection)<=100)memcpy(selected,selection,(wcslen(selection)+1)*2);free(selection);}
-        }
-    }
-    if(*selected&&google_meaning(mainWin,selected))return;
-    SendMessageW(ctrl[WORD],0xc5,100,0);SendMessageW(ctrl[WORD],0x1501,1,(I)L"Type or paste a word");SetWindowTextW(ctrl[SEARCHWORD],L"Search");W*copied=clipboard_word(mainWin);
-    SetWindowTextW(ctrl[WORD],*selected?selected:copied?copied:L"");free(copied);lookupOpen=1;layout();
-    SetFocus(ctrl[WORD]);SendMessageW(ctrl[WORD],0xb1,0,-1);
+static void open_google(void){
+    cancel_paste();
+    if((I)ShellExecuteW(mainWin,L"open",L"chrome.exe",L"https://www.google.com/",0,1)<=32)
+        MessageBoxW(mainWin,L"Book Nook could not open Google Chrome. Check that Chrome is installed.",L"Google",0x40);
 }
 static void search_word(void){
-    if(lookupOpen==2){
-        W*entry=edit_string(ctrl[WORD]);W*url=chat_link(entry);free(entry);
-        if(!url){MessageBoxW(mainWin,L"Open a conversation inside your ChatGPT Project, then copy the URL from the address bar. It should include /c/.",L"Reading chat link",0x40);return;}
-        int saved=save_reading_chat(url);free(url);
-        if(!saved){MessageBoxW(mainWin,L"The link could not be saved.",L"Book Nook",0x30);return;}
-        lookupOpen=0;layout();note(L"Reading chat linked");if(shareAfterLink)discuss_page();return;
-    }
-    W*word=edit_string(ctrl[WORD]);int ok=google_meaning(mainWin,word);free(word);
-    if(ok){lookupOpen=0;layout();}
-    else MessageBoxW(mainWin,L"Enter a word or short phrase. If Google still does not open, check your default browser in Windows Settings.",L"Word meaning",0x40);
+    if(lookupOpen!=2)return;
+    W*entry=edit_string(ctrl[WORD]);W*url=chat_link(entry);free(entry);
+    if(!url){MessageBoxW(mainWin,L"Open your project or a conversation inside it, then copy the browser address.",L"Reading chat link",0x40);return;}
+    int saved=save_reading_chat(url);free(url);
+    if(!saved){MessageBoxW(mainWin,L"The link could not be saved.",L"Book Nook",0x30);return;}
+    lookupOpen=0;layout();note(L"Reading chat linked");if(shareAfterLink)discuss_page();
 }
 static void on_create(H hwnd){
     mainWin=hwnd;D queried=GetDpiForWindow(hwnd);if(queried)dpi=(int)queried;palette();
-    button(DISCUSS,L"Discuss in ChatGPT");button(DEFINE,L"Google meaning");
+    button(DISCUSS,L"Discuss in ChatGPT");button(DEFINE,L"Google");
     input(WORD,0,0);SendMessageW(ctrl[WORD],0xc5,100,0);SendMessageW(ctrl[WORD],0x1501,1,(I)L"Type or paste a word");
     button(SEARCHWORD,L"Search");button(CANCELWORD,L"Cancel");button(ROTATE,L"Rotate");button(HIGHLIGHT,L"Highlight");button(OPEN,L"Open book");button(SHELF,L"Bookshelf");button(LOOK,L"Aa");button(MARKS,L"☆ Bookmarks");
-    button(COPY_BUTTON,L"Copy");label(FOCUS_PROGRESS,L"");label(FOCUS_ESCAPE,L"Esc · double-tap bottom");button(INDEX_BUTTON,L"☰");button(FOCUS_BUTTON,L"Focus");button(PREV,L"←");button(NEXT,L"→");button(GOTO,L"Go");input(PGEDIT,0,0);
+    button(COPY_BUTTON,L"Copy");label(FOCUS_PROGRESS,L"");button(INDEX_BUTTON,L"☰");button(FOCUS_BUTTON,L"Focus");button(PREV,L"←");button(NEXT,L"→");button(GOTO,L"Go");input(PGEDIT,0,0);
     label(FOOT,L"");label(BRAND,L"Book Nook");label(TITLE,L"");button(INTRO_OPEN,L"Choose a book");
     input(READER,1,1);oldReader=(WndProc)SetWindowLongPtrW(ctrl[READER],-4,(I)edit_reader_proc);
     control(CANVAS,L"BookNookCanvas",L"Book page",TABSTOP|VSCROLL|HSCROLL,0);
@@ -801,7 +783,7 @@ static I main_proc(H h,D msg,U w,I l){
                 case FOCUS_BUTTON:toggle_focus();break;
                 case INDEX_BUTTON:chapter_index();break;
                 case SHELF:choose_list(1);break;
-                case DISCUSS:discuss_page();break;case DEFINE:define_word();break;
+                case DISCUSS:discuss_page();break;case DEFINE:open_google();break;
                 case SEARCHWORD:search_word();break;case CANCELWORD:lookupOpen=0;layout();break;
                 case LOOK:appearance();break;
                 case ROTATE:turned=!turned;orientation(current.id,turned);paint_marks();layout();scroll_bars(1);break;
@@ -848,17 +830,32 @@ static int reading_tap(const Msg *m){
     static uint64_t downAt,lastUp;
     int down=m->msg==0x201||m->msg==0x203,up=m->msg==0x202;
     if(!down&&!up&&m->msg!=0x200)return 0;
-    if(((U)GetMessageExtraInfo()&0xffffff80u)!=0xff515780u){held=priorZone=suppress=0;return 0;}
+    if(((U)GetMessageExtraInfo()&0xffffff80u)!=0xff515780u){
+        if(down||up)held=priorZone=suppress=0;
+        return 0;
+    }
     
     if(!hasBook||picker||lookupOpen||
-       (m->hwnd!=mainWin&&m->hwnd!=ctrl[READER]&&m->hwnd!=ctrl[CANVAS]&&m->hwnd!=ctrl[FOCUS_ESCAPE]&&m->hwnd!=ctrl[FOCUS_PROGRESS])){
+       (m->hwnd!=mainWin&&m->hwnd!=ctrl[READER]&&m->hwnd!=ctrl[CANVAS]&&m->hwnd!=ctrl[FOCUS_PROGRESS])){
         if(down||up){held=0;priorZone=0;suppress=0;}return 0;
     }
     Point p=m->point,origin={0};ClientToScreen(mainWin,&origin);
-    int x=p.x-origin.x,y=p.y-origin.y,width=readArea.r;
-    int region=y<readArea.t||y>readArea.b+(focusMode?unit(32):0)||x<0||x>=width?0:
-        focusMode&&y>=readArea.b?3:x<unit(24)?1:x>=width-unit(24)?2:4;
-    if(m->hwnd==ctrl[READER])region=4;
+    H view=picture.pixels?ctrl[CANVAS]:ctrl[READER];
+    Point pageOrigin={0};ClientToScreen(view,&pageOrigin);
+    Rect pageBounds={0};GetClientRect(view,&pageBounds);
+    if(picture.pixels)pageBounds=bookPage;
+    int x=p.x-pageOrigin.x,y=p.y-pageOrigin.y;
+    int width=pageBounds.r-pageBounds.l,height=pageBounds.b-pageBounds.t;
+    int region=0;
+    if(x>=pageBounds.l&&x<pageBounds.r&&y>=pageBounds.t&&y<pageBounds.b){
+        if(focusMode&&y>=pageBounds.b-imin(unit(54),height/5))region=3;
+        else if(x<pageBounds.l+width/3)region=1;
+        else if(x>=pageBounds.r-width/3)region=2;
+        else region=4;
+    }else if(p.x>=origin.x&&p.x<origin.x+readArea.r&&
+             y>=pageBounds.t&&y<pageBounds.b){
+        region=x<pageBounds.l?1:2;
+    }
     if(marking&&region!=3){held=priorZone=suppress=0;return 0;}
     uint64_t now=GetTickCount64();
     if(down){

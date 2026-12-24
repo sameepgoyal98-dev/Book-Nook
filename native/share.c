@@ -32,7 +32,7 @@ static int string_matches(H e,int key,const W*expected,int origin){
     }
     VariantClear(&v);return match;
 }
-/* Accept private conversation URLs, including the path used inside a Project. */
+/* Accept a ChatGPT project or a private conversation URL. */
 W *chat_link(const W*url){
     if(!url)return 0;
     while(*url==' ')url++;
@@ -40,7 +40,8 @@ W *chat_link(const W*url){
     size_t prefix=wcslen(host);
     if(wcsncmp(url,host,prefix))return 0;
     const W*path=url+prefix;
-    if(path[0]=='g'&&path[1]=='/'){
+    int project=path[0]=='g'&&path[1]=='/';
+    if(project){
         path+=2;
         if(wcsncmp(path,L"g-p-",4))return 0;
         while(*path&&*path!='/'){
@@ -50,10 +51,15 @@ W *chat_link(const W*url){
         if(*path!='/')return 0;
         path++;
     }
-    if(wcsncmp(path,L"c/",2))return 0;
-    const W*id=path+2,*end=id;
-    while((*end>='a'&&*end<='z')||(*end>='A'&&*end<='Z')||(*end>='0'&&*end<='9')||*end=='-')end++;
-    if(end-id<8||end-id>128||end-url>1000)return 0;
+    const W*end;
+    if(project&&!wcsncmp(path,L"project",7))end=path+7;
+    else{
+        if(wcsncmp(path,L"c/",2))return 0;
+        const W*id=path+2;end=id;
+        while((*end>='a'&&*end<='z')||(*end>='A'&&*end<='Z')||(*end>='0'&&*end<='9')||*end=='-')end++;
+        if(end-id<8||end-id>128)return 0;
+    }
+    if(end-url>1000)return 0;
     const W*tail=end;if(*tail=='/')tail++;while(*tail==' ')tail++;
     if(*tail&&*tail!='?'&&*tail!='#')return 0;
     WideBuf b={0};add_chars(&b,url,(int)(end-url));return finish_text(&b);
@@ -63,7 +69,14 @@ static int document_matches(H node,int key,const W*target){
     Variant v={0};prop(node,key,&v);int same=0;
     if(v.type==8&&v.value.str){
         W*actual=chat_link(v.value.str);
-        if(actual){const W*a=wcsrchr(actual,'/'),*b=wcsrchr(target,'/');same=a&&b&&!_wcsicmp(a,b);free(actual);}
+        if(actual){
+            const W*a=wcsrchr(actual,'/'),*b=wcsrchr(target,'/');
+            if(a&&b){
+                if(!_wcsicmp(b,L"/project"))same=!_wcsicmp(actual,target);
+                else same=!_wcsicmp(a,b);
+            }
+            free(actual);
+        }
     }
     VariantClear(&v);return same;
 }
@@ -101,7 +114,7 @@ static D paste_worker(H arg){
         VariantClear(&id);
     }
     while(walker&&GetTickCount64()<job.deadline&&GetClipboardSequenceNumber()==job.clipboard&&__atomic_load_n(&generation,__ATOMIC_SEQ_CST)==job.gen){
-        Sleep(250);H front=GetForegroundWindow();if(!front||front==job.reader)continue;
+        Sleep(120);H front=GetForegroundWindow();if(!front||front==job.reader)continue;
         H edit=0;
         FN(uia,8,HR(*)(H,H*))(uia,&edit);
         int safe=verified_editor(walker,edit,job.target);
