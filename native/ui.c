@@ -163,7 +163,7 @@ static void scroll_bars(int restore){
     if(!picture.pixels){scaledWidth=scaledHeight=scrollX=scrollY=0;}
     else{
         double sx=(double)imax(1,w-unit(20))/imax(1,rasterW),sy=(double)imax(1,h-unit(18))/imax(1,rasterH);
-        double scale=(sx<sy?sx:sy);
+        double scale=(sx<sy?sx:sy)*current.zoom/100.0;
         scaledWidth=imax(1,(int)(rasterW*scale+0.5));scaledHeight=imax(1,(int)(rasterH*scale+0.5));
         if(restore)scrollY=(int)((int64_t)imax(0,scaledHeight-h)*clampi(current.scroll,0,10000)/10000);
         scrollY=clampi(scrollY,0,imax(0,scaledHeight-h));scrollX=clampi(scrollX,0,imax(0,scaledWidth-w));
@@ -230,7 +230,9 @@ static void layout(void){
     int innerW=readArea.r,innerH=readArea.b-top;
     int showRead=hasBook&&!picker&&innerW>unit(180);
     int showImage=showRead&&(current.kind==K_PDF||(layoutBook.count&&layoutBook.items[current.page].image>=0));
-    visible(READER,0);visible(CANVAS,0);visible(INTRO_OPEN,0);
+    if(!showRead||showImage)visible(READER,0);
+    if(!showImage)visible(CANVAS,0);
+    visible(INTRO_OPEN,0);
     if(showRead){
         int header=focusMode?unit(44):unit(32);place(TITLE,m,top+unit(6),imax(1,innerW-unit(245)),unit(24));place(ROTATE,innerW-unit(207),top,unit(90),unit(30));place(HIGHLIGHT,innerW-unit(111),top,unit(103),unit(30));
         if(focusMode){visible(TITLE,0);visible(ROTATE,0);visible(HIGHLIGHT,0);}
@@ -473,7 +475,8 @@ static void mark_menu(void){
     if(cmd==MARK_TOGGLE)toggle_mark();else if(cmd==MARK_LIST)choose_list(2);else if(cmd==1080){undo_annotation(current.id,current.page);restore_text_marks();paint_marks();InvalidateRect(ctrl[CANVAS],0,0);}
 }
 static void style_change(int command){
-    if(!hasBook)return;snapshot_offset();
+    if(!hasBook||loading)return;snapshot_offset();
+    int sizeChange=command==LOOK_SMALL||command==LOOK_BIG||command==LOOK_RESET;
     switch(command){
         case LOOK_SMALL:current.zoom=imax(60,current.zoom-10);break;
         case LOOK_BIG:current.zoom=imin(240,current.zoom+10);break;
@@ -483,7 +486,9 @@ static void style_change(int command){
         case LOOK_NIGHT:current.theme=2;break;
         default:if(command<LOOK_WARM||command>LOOK_WARM+4)return;current.warmth=command-LOOK_WARM;
     }
-    palette();fonts();paint_marks();restore_text_marks();layout();if(picture.pixels)scroll_bars(1);
+    if(sizeChange&&picture.pixels){scroll_bars(1);}
+    else if(sizeChange){fonts();layout();}
+    else{palette();fonts();paint_marks();restore_text_marks();layout();if(picture.pixels)scroll_bars(1);}
     for(int id=OPEN;id<=LIB_HEAD;id++)if(ctrl[id])InvalidateRect(ctrl[id],0,1);
     save_position(&current);W out[64];_snwprintf(out,63,L"%ls  ·  %d%%",current.theme==2?L"Night":current.theme==1?L"Sepia":L"Light",current.zoom);note(out);
 }
@@ -656,7 +661,11 @@ static void link_chat(int shareAfter){
 }
 static void copy_reading_page(void){
     if(!hasBook||loading)return;
-    if(picture.pixels){note(share_page(mainWin,0,&picture,0)?L"Page image copied":L"Could not copy page");return;}
+    if(picture.pixels){
+        if(share_page(mainWin,0,&picture,0))note(L"Page image copied");
+        else MessageBoxW(mainWin,L"Could not copy the page image. Try again.",L"Copy page",0x40);
+        return;
+    }
     D a=0,b=0;H reader=ctrl[READER];SendMessageW(reader,0xb0,(U)&a,(I)&b);
     if(a==b)SendMessageW(reader,0xb1,0,-1);
     SendMessageW(reader,0x301,0,0);
@@ -670,7 +679,7 @@ static void discuss_page(void){
     W*stored=reading_chat();W*target=chat_link(stored);free(stored);
     if(!target){free(shown);link_chat(1);return;}
     int result=share_page(mainWin,text,picture.pixels?&picture:0,target);free(shown);free(target);
-    if(result==2)note(L"Page copied · Ctrl+V if needed");
+    if(result==2)note(L"Opening linked ChatGPT conversation…");
     else MessageBoxW(mainWin,result?L"Page copied. Open ChatGPT and press Ctrl+V in the message box.":L"The page could not be copied. Try again once the page is visible.",L"Discuss page",0x40);
 }
 static void open_google(void){
@@ -684,7 +693,9 @@ static void search_word(void){
     if(!url){MessageBoxW(mainWin,L"Open your project or a conversation inside it, then copy the browser address.",L"Reading chat link",0x40);return;}
     int saved=save_reading_chat(url);free(url);
     if(!saved){MessageBoxW(mainWin,L"The link could not be saved.",L"Book Nook",0x30);return;}
-    lookupOpen=0;layout();note(L"Reading chat linked");if(shareAfterLink)discuss_page();
+    lookupOpen=0;layout();note(L"Reading chat linked");
+    if(shareAfterLink)discuss_page();
+    else MessageBoxW(mainWin,L"Reading chat saved. Use Discuss in ChatGPT to open it with the current page.",L"Book Nook",0x40);
 }
 static void on_create(H hwnd){
     mainWin=hwnd;D queried=GetDpiForWindow(hwnd);if(queried)dpi=(int)queried;palette();
@@ -707,10 +718,10 @@ static int keyboard(Msg*m){
     if(m->msg!=0x100)return 0;int key=(int)m->w,controlKey=GetKeyState(0x11)<0,shift=GetKeyState(0x10)<0;
     if(focusMode&&key==27){toggle_focus();return 1;}
     if(controlKey&&key=='C'&&GetFocus()!=ctrl[WORD]&&GetFocus()!=ctrl[PGEDIT]&&hasBook&&!picker){copy_reading_page();return 1;}
-    if(focusMode&&controlKey&&key!='C'&&key!='A'&&key!=0xbb&&key!=0xbd&&key!=0x6b&&key!=0x6d)return 1;
     if(lookupOpen&&GetFocus()==ctrl[WORD]){
         if(key==13){search_word();return 1;}if(key==27){lookupOpen=0;layout();return 1;}return 0;
     }
+    if(focusMode&&controlKey&&key!='C'&&key!='A'&&key!='0'&&key!=0xbb&&key!=0xbd&&key!=0x6b&&key!=0x6d)return 1;
     if(controlKey){
         switch(key){
             case 'O':choose_file();return 1;
@@ -807,6 +818,11 @@ static I main_proc(H h,D msg,U w,I l){
             if(n&&file){DragQueryFileW(drop,0,file,n+1);open_path(file);}free(file);DragFinish(drop);return 0;}
         case COVER_DONE:accept_cover((CoverJob*)l);return 0;
         case PDF_DONE:accept_pdf((PdfResult*)l);return 0;
+        case SHARE_RESULT:
+            if(w)note(L"Paste sent to ChatGPT");
+            else if(l)note(L"Page copied. Paste into ChatGPT with Ctrl+V.");
+            else note(L"Clipboard changed before pasting. Click Discuss in ChatGPT again.");
+            return 0;
         case WM_APP+7:{
             int id=last_book();if(startupPath){open_path(startupPath);free(startupPath);startupPath=0;}
             if(!didOpen&&id)choose_list(1);return 0;
@@ -826,35 +842,53 @@ static int register_class(const W*name,WndProc fn,int canvas){
    before dispatch so the same gesture works on text, images and page margins. */
 static int reading_tap(const Msg *m){
     static int held,zone,priorZone,book,page,focus,suppress;
+    static int nativeTouch;
+    static D pointerId;
     static Point start,prior;
     static uint64_t downAt,lastUp;
-    int down=m->msg==0x201||m->msg==0x203,up=m->msg==0x202;
-    if(!down&&!up&&m->msg!=0x200)return 0;
-    if(((U)GetMessageExtraInfo()&0xffffff80u)!=0xff515780u){
-        if(down||up)held=priorZone=suppress=0;
-        return 0;
+    int pointer=m->msg>=0x245&&m->msg<=0x247;
+    int down=m->msg==0x201||m->msg==0x203||m->msg==0x246;
+    int up=m->msg==0x202||m->msg==0x247;
+    if(!down&&!up&&m->msg!=0x200&&!pointer)return 0;
+    if(pointer){
+        D id=LOW(m->w),type=0;
+        if(down){
+            if(!GetPointerType(id,&type)||type!=2)return 0;
+            nativeTouch=1;pointerId=id;
+        }else if(id!=pointerId)return 0;
+        if(up)pointerId=0;
+    }else{
+        if(nativeTouch)return 0;
+        if(((U)GetMessageExtraInfo()&0xffffff80u)!=0xff515780u){
+            if(down||up)held=priorZone=suppress=0;
+            return 0;
+        }
     }
-    
     if(!hasBook||picker||lookupOpen||
        (m->hwnd!=mainWin&&m->hwnd!=ctrl[READER]&&m->hwnd!=ctrl[CANVAS]&&m->hwnd!=ctrl[FOCUS_PROGRESS])){
         if(down||up){held=0;priorZone=0;suppress=0;}return 0;
     }
-    Point p=m->point,origin={0};ClientToScreen(mainWin,&origin);
-    H view=picture.pixels?ctrl[CANVAS]:ctrl[READER];
+    Point p=pointer?(Point){(short)LOW(m->l),(short)HIGH(m->l)}:m->point;
+    Point origin={0};ClientToScreen(mainWin,&origin);
+    int imagePage=current.kind==K_PDF||picture.pixels;
+    H view=ctrl[imagePage?CANVAS:READER];
     Point pageOrigin={0};ClientToScreen(view,&pageOrigin);
-    Rect pageBounds={0};GetClientRect(view,&pageBounds);
-    if(picture.pixels)pageBounds=bookPage;
+    Rect viewport={0};GetClientRect(view,&viewport);
+    Rect pageBounds=viewport;
+    if(picture.pixels){
+        pageBounds.l=imax(viewport.l,bookPage.l);pageBounds.r=imin(viewport.r,bookPage.r);
+        pageBounds.t=imax(viewport.t,bookPage.t);pageBounds.b=imin(viewport.b,bookPage.b);
+    }
     int x=p.x-pageOrigin.x,y=p.y-pageOrigin.y;
     int width=pageBounds.r-pageBounds.l,height=pageBounds.b-pageBounds.t;
     int region=0;
-    if(x>=pageBounds.l&&x<pageBounds.r&&y>=pageBounds.t&&y<pageBounds.b){
-        if(focusMode&&y>=pageBounds.b-imin(unit(54),height/5))region=3;
+    if(width>0&&height>0&&p.x>=origin.x&&p.x<origin.x+readArea.r&&
+       y>=pageBounds.t&&y<imin(viewport.b,pageBounds.b+unit(16))){
+        if(focusMode&&x>=pageBounds.l-unit(14)&&x<pageBounds.r+unit(14)&&
+           y>=pageBounds.b-imin(unit(68),height/4))region=3;
         else if(x<pageBounds.l+width/3)region=1;
         else if(x>=pageBounds.r-width/3)region=2;
         else region=4;
-    }else if(p.x>=origin.x&&p.x<origin.x+readArea.r&&
-             y>=pageBounds.t&&y<pageBounds.b){
-        region=x<pageBounds.l?1:2;
     }
     if(marking&&region!=3){held=priorZone=suppress=0;return 0;}
     uint64_t now=GetTickCount64();
@@ -865,7 +899,7 @@ static int reading_tap(const Msg *m){
             /* Defer the action until release so a second press can still become a drag. */
             suppress=1;
         }else priorZone=0;
-        return suppress;
+        return pointer?0:suppress;
     }
     if(held&&(p.x<start.x-unit(16)||p.x>start.x+unit(16)||p.y<start.y-unit(16)||p.y>start.y+unit(16))){
         held=priorZone=suppress=0;return 0;
@@ -873,6 +907,7 @@ static int reading_tap(const Msg *m){
     if(up&&suppress){
         suppress=held=priorZone=0;
         if(region==zone&&now-downAt<=450){
+            if(pointer)ReleaseCapture();
             if(zone==3)toggle_focus();else turn_screen(zone==1?-1:1);
         }
         return 1;

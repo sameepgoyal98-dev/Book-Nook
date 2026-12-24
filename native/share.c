@@ -6,13 +6,19 @@ static volatile unsigned generation;
 void cancel_paste(void){__atomic_add_fetch(&generation,1,__ATOMIC_SEQ_CST);}
 static H clipboard_block(const W*text,const Picture*image,D*format){
     int bitmap=image&&image->pixels;
-    size_t bytes=bitmap?(size_t)image->w*image->h*4:(wcslen(text)+1)*sizeof(W);
+    size_t stride=bitmap?((size_t)image->w*3+3)&~(size_t)3:0;
+    size_t bytes=bitmap?stride*image->h:(wcslen(text)+1)*sizeof(W);
     H data=GlobalAlloc(2,bytes+(bitmap?sizeof(DibHead):0));if(!data)return 0;
     B*p=GlobalLock(data);if(!p){GlobalFree(data);return 0;}
     if(bitmap){
-        DibHead info={sizeof(info),image->w,image->h,1,32,0,(D)bytes,0,0,0,0};
+        DibHead info={sizeof(info),image->w,image->h,1,24,0,(D)bytes,0,0,0,0};
         memcpy(p,&info,sizeof(info));p+=sizeof(info);
-        for(int y=image->h-1;y>=0;y--){size_t row=(size_t)image->w*4;memcpy(p,image->pixels+(size_t)y*image->w,row);p+=row;}
+        for(int y=image->h-1;y>=0;y--){
+            const B*source=(const B*)(image->pixels+(size_t)y*image->w);
+            memset(p,0,stride);
+            for(int x=0;x<image->w;x++)memcpy(p+(size_t)x*3,source+(size_t)x*4,3);
+            p+=stride;
+        }
         *format=8;
     }else{memcpy(p,text,bytes);*format=13;}
     GlobalUnlock(data);return data;
@@ -91,7 +97,7 @@ static int verified_editor(H walker,H edit,const W*target){
         if(node!=edit)drop(node);
         node=parent;if(hr<0||!node)break;
         if(number(node,30003)==50030){
-            safe=document_matches(node,30045,target)||document_matches(node,30093,target);
+            safe=document_matches(node,30045,target)||document_matches(node,30092,target);
             break;
         }
     }
@@ -106,7 +112,7 @@ static D paste_worker(H arg){
     const Guid cls={0xff48dba4,0x60ef,0x4201,{0xaa,0x87,0x54,0x10,0x3e,0xef,0x59,0x4e}};
     const Guid iid={0x30cbe57d,0xd9d0,0x452a,{0xab,0x13,0x7a,0xc5,0xac,0x48,0x25,0xee}};
     if(CoInitializeEx(0,0)<0){free(job.target);return 0;}
-    H uia=0,walker=0,composer=0;
+    H uia=0,walker=0,composer=0;int pasted=0;
     if(CoCreateInstance(&cls,0,1,&iid,&uia)>=0){
         FN(uia,16,HR(*)(H,H*))(uia,&walker);
         Variant id={0};id.type=8;id.value.str=SysAllocString(L"prompt-textarea");
@@ -135,10 +141,12 @@ static D paste_worker(H arg){
             if(same&&GetForegroundWindow()==front&&GetClipboardSequenceNumber()==job.clipboard&&
                 GetTickCount64()<job.deadline&&__atomic_load_n(&generation,__ATOMIC_SEQ_CST)==job.gen&&GetKeyState(0x11)>=0&&GetKeyState(0x12)>=0&&GetKeyState(0x10)>=0){
                 KeyInput keys[4]={{.type=1,.key=0x11},{.type=1,.key='V'},{.type=1,.key='V',.flags=2},{.type=1,.key=0x11,.flags=2}};
-                SendInput(4,keys,sizeof(KeyInput));drop(edit);break;
+                pasted=SendInput(4,keys,sizeof(KeyInput))==4;drop(edit);break;
             }
         }drop(edit);
     }
+    if(__atomic_load_n(&generation,__ATOMIC_SEQ_CST)==job.gen)
+        PostMessageW(job.reader,SHARE_RESULT,pasted,GetClipboardSequenceNumber()==job.clipboard);
     drop(composer);drop(walker);drop(uia);free(job.target);CoUninitialize();return 0;
 }
 int share_page(H owner,const W*text,const Picture*image,const W*chat){
@@ -153,9 +161,9 @@ int share_page(H owner,const W*text,const Picture*image,const W*chat){
     if((I)ShellExecuteW(owner,L"open",chat&&*chat?chat:L"https://chatgpt.com/",0,0,1)<=32)return 1;
     PasteJob*j=malloc(sizeof(*j));
     if(j){*j=(PasteJob){__atomic_load_n(&generation,__ATOMIC_SEQ_CST),seq,owner,GetTickCount64()+18000,dupw(chat?chat:L"")};
-        if(!j->target){free(j);return 2;}
-        H thread=CreateThread(0,0,paste_worker,j,0,0);if(thread)CloseHandle(thread);else {free(j->target);free(j);}}
-    return 2;
+        if(!j->target){free(j);return 1;}
+        H thread=CreateThread(0,0,paste_worker,j,0,0);if(thread){CloseHandle(thread);return 2;}free(j->target);free(j);}
+    return 1;
 }
 W *clipboard_word(H owner){
     W*out=0;if(!OpenClipboard(owner))return 0;
